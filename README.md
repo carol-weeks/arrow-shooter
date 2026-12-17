@@ -4,6 +4,8 @@
 
 ## Features
 
+- Version 1.5.1: every sound is 24-bit, 48,000 Hz, stereo WAV.
+
 - **Pure arrow-key, Enter, and Arrow Bomb gameplay**: Move and aim Up, Down, Left, or Right with the arrow keys, hold Shift + Arrow to turn in place, press or hold Enter to shoot triple high-power arrows at double-time speed, and press B, F, or Ctrl + Enter to launch explosive Arrow Bombs.
 - **3D HRTF and 2D spatial audio**: Every bug buzzes, clicks, or rumbles in real time around you on a 21x21 garden grid, with distinct sounds for footsteps, fence bumps, bowstring release, arrow flight, arrow bombs and explosions, hits, splats, power-ups, boosts, radar pings, and wave fanfares.
 - **Target alignment tick**: Optional gentle harmonic tick alerts you when a bug is lined up straight in front of your bow, rising in pitch as the bug gets closer.
