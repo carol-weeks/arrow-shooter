@@ -44,6 +44,17 @@ const int EVT_GAME_OVER = 15;
 const int EVT_BOMB_SHOOT = 16;
 const int EVT_BOMB_EXPLODE = 17;
 const int EVT_BOMB_EMPTY = 18;
+const int EVT_RELOAD_START = 19;
+const int EVT_RELOAD_DONE = 20;
+const int EVT_QUIVER_EMPTY = 21;
+const int EVT_BUG_DASH = 22;
+
+// Short picture effects for sighted players (splats, blasts, flashes).
+const int FX_SPLAT = 0;
+const int FX_BLAST = 1;
+const int FX_HURT = 2;
+const int FX_HIT = 3;
+const int FX_PICKUP = 4;
 
 float as_clampf(float v, float lo, float hi) {
 	if (v < lo) return lo;
@@ -83,6 +94,21 @@ float dir_dy(int dir) {
 	if (dir == DIR_UP) return 1.0;
 	if (dir == DIR_DOWN) return -1.0;
 	return 0.0;
+}
+
+// The nearest of Up, Down, Left, Right to an aiming line.
+int dir_from_vector(float vx, float vy) {
+	if (as_absf(vx) >= as_absf(vy)) return (vx < 0.0) ? DIR_LEFT : DIR_RIGHT;
+	return (vy < 0.0) ? DIR_DOWN : DIR_UP;
+}
+
+// Says which way an aiming line points, in eight directions: "Up and right".
+string aim_name(float vx, float vy) {
+	float ax = as_absf(vx);
+	float ay = as_absf(vy);
+	if (ax < ay * 0.414) return (vy < 0.0) ? "Down" : "Up";
+	if (ay < ax * 0.414) return (vx < 0.0) ? "Left" : "Right";
+	return (vy < 0.0 ? "Down" : "Up") + " and " + (vx < 0.0 ? "left" : "right");
 }
 
 string bug_type_name(int t) {
@@ -168,6 +194,10 @@ class Bug {
 	float wander_angle;
 	float wander_timer;
 	float spawn_timer;
+	float dash_timer; // wasps: time until the next dash
+	float dash_warn;  // wasps: warning buzz before a dash
+	float dash_left;  // wasps: dash time left
+	float hurt_flash; // picture: flashes when hit
 	bool alive;
 
 	Bug() {
@@ -183,6 +213,10 @@ class Bug {
 		wander_angle = 0.0;
 		wander_timer = 0.0;
 		spawn_timer = 6.0;
+		dash_timer = 5.0;
+		dash_warn = 0.0;
+		dash_left = 0.0;
+		hurt_flash = 0.0;
 		alive = true;
 	}
 }
@@ -194,6 +228,8 @@ class ArrowProjectile {
 	int sound_slot;
 	float x;
 	float y;
+	float vx; // flight line (length 1)
+	float vy;
 	float speed;
 	bool piercing;
 	bool is_bomb;
@@ -209,6 +245,8 @@ class ArrowProjectile {
 		sound_slot = -1;
 		x = 0.0;
 		y = 0.0;
+		vx = 0.0;
+		vy = 1.0;
 		speed = 60.0;
 		piercing = false;
 		is_bomb = false;
@@ -242,6 +280,24 @@ class Pickup {
 	}
 }
 
+class VisualEffect {
+	int kind;
+	float x;
+	float y;
+	float timer;
+	float max_timer;
+	float size;
+
+	VisualEffect() {
+		kind = FX_SPLAT;
+		x = 0.0;
+		y = 0.0;
+		timer = 0.5;
+		max_timer = 0.5;
+		size = 1.0;
+	}
+}
+
 class GameEvent {
 	int type;
 	float x;
@@ -271,6 +327,7 @@ class GameSettings {
 	bool target_lock = true;
 	bool speak_direction = false;
 	bool ambience = true;
+	bool mouse_aim = true;
 	int master_volume = 0; // dB from -30 to 0
 
 	string config_path() {
@@ -294,6 +351,7 @@ class GameSettings {
 			else if (k == "target_lock") target_lock = (v == "1" || v == "true");
 			else if (k == "speak_direction") speak_direction = (v == "1" || v == "true");
 			else if (k == "ambience") ambience = (v == "1" || v == "true");
+			else if (k == "mouse_aim") mouse_aim = (v == "1" || v == "true");
 			else if (k == "master_volume") master_volume = as_clampi(parse_int(v), -30, 0);
 		}
 	}
@@ -304,6 +362,7 @@ class GameSettings {
 		content += "target_lock=" + (target_lock ? "1" : "0") + "\n";
 		content += "speak_direction=" + (speak_direction ? "1" : "0") + "\n";
 		content += "ambience=" + (ambience ? "1" : "0") + "\n";
+		content += "mouse_aim=" + (mouse_aim ? "1" : "0") + "\n";
 		content += "master_volume=" + master_volume + "\n";
 		return file_put_contents(config_path(), content);
 	}
@@ -391,6 +450,9 @@ class GameWorld {
 	float player_x;
 	float player_y;
 	int player_dir;
+	float aim_x; // which way the bow points (length 1)
+	float aim_y;
+	bool free_aim; // true while the mouse aims at any angle
 	int hp;
 	int max_hp;
 	int score;
@@ -404,7 +466,16 @@ class GameWorld {
 	int arrow_bombs;
 	int max_arrow_bombs;
 	int auto_burst_remaining;
+	int quiver;      // arrows ready to shoot
+	int quiver_max;  // arrows in a full quiver
+	float reload_timer; // above 0 while reloading
+	float empty_click_timer;
 	bool game_over;
+
+	string banner_text; // big words in the middle of the screen
+	float banner_timer;
+	float hurt_flash;
+	float game_time;
 
 	float invuln_timer;
 	float fire_cooldown_timer;
@@ -427,6 +498,7 @@ class GameWorld {
 	ArrowProjectile@[] arrows;
 	Pickup@[] pickups;
 	GameEvent@[] events;
+	VisualEffect@[] effects;
 
 	GameWorld() {
 		allow_random_drops = true;
@@ -438,6 +510,9 @@ class GameWorld {
 		player_x = 10.0;
 		player_y = 10.0;
 		player_dir = DIR_UP;
+		aim_x = 0.0;
+		aim_y = 1.0;
+		free_aim = false;
 
 		if (diff == DIFF_EASY) max_hp = 7;
 		else if (diff == DIFF_HARD) max_hp = 4;
@@ -456,7 +531,17 @@ class GameWorld {
 		arrow_bombs = (diff == DIFF_PRACTICE) ? 99 : 3;
 		max_arrow_bombs = (diff == DIFF_PRACTICE) ? 99 : 9;
 		auto_burst_remaining = 0;
+		if (diff == DIFF_EASY) quiver_max = 45;
+		else if (diff == DIFF_HARD) quiver_max = 30;
+		else quiver_max = 36;
+		quiver = quiver_max;
+		reload_timer = 0.0;
+		empty_click_timer = 0.0;
 		game_over = false;
+		banner_text = "";
+		banner_timer = 0.0;
+		hurt_flash = 0.0;
+		game_time = 0.0;
 
 		invuln_timer = 0.0;
 		fire_cooldown_timer = 0.0;
@@ -478,6 +563,7 @@ class GameWorld {
 		arrows.resize(0);
 		pickups.resize(0);
 		events.resize(0);
+		effects.resize(0);
 
 		start_next_wave();
 	}
@@ -487,6 +573,29 @@ class GameWorld {
 		if (difficulty == DIFF_HARD) return 1.25;
 		if (difficulty == DIFF_PRACTICE) return 0.75;
 		return 1.0;
+	}
+
+	// Bugs get a little faster every wave, up to 40 percent faster by wave 11.
+	float wave_speed_factor() {
+		if (difficulty == DIFF_PRACTICE) return 1.0;
+		int w = as_clampi(wave - 1, 0, 10);
+		return 1.0 + float(w) * 0.04;
+	}
+
+	// Extra health for ordinary bugs as the waves go up.
+	int wave_hp_bonus() {
+		if (difficulty == DIFF_PRACTICE) return 0;
+		int step = (difficulty == DIFF_EASY) ? 4 : 3;
+		return (wave - 1) / step;
+	}
+
+	// Seconds a reload takes. Rapid Quiver halves it.
+	float reload_time() {
+		float t = 1.3;
+		if (difficulty == DIFF_EASY) t = 1.0;
+		else if (difficulty == DIFF_HARD) t = 1.6;
+		if (rapid_timer > 0.0) t *= 0.5;
+		return t;
 	}
 
 	float score_multiplier() {
@@ -501,6 +610,29 @@ class GameWorld {
 
 	void emit(int t, float x, float y, int val = 0, string msg = "") {
 		events.insert_last(GameEvent(t, x, y, val, msg));
+		// Pictures for sighted players follow the same events as the sounds.
+		if (t == EVT_BUG_KILL) add_effect(FX_SPLAT, x, y, 0.6, 1.0);
+		else if (t == EVT_BOSS_KILL) add_effect(FX_SPLAT, x, y, 1.2, 2.5);
+		else if (t == EVT_BOMB_EXPLODE) add_effect(FX_BLAST, x, y, 0.5, 4.5);
+		else if (t == EVT_BUG_HIT) add_effect(FX_HIT, x, y, 0.25, 0.8);
+		else if (t == EVT_PICKUP_GET) add_effect(FX_PICKUP, player_x, player_y, 0.5, 1.5);
+		else if (t == EVT_PLAYER_HURT) hurt_flash = 0.35;
+		if (t == EVT_WAVE_START || t == EVT_WAVE_CLEAR || t == EVT_BOSS_KILL || t == EVT_GAME_OVER) {
+			banner_text = msg;
+			banner_timer = 2.2;
+		}
+	}
+
+	void add_effect(int kind, float x, float y, float time, float size) {
+		if (effects.length() > 60) effects.remove_at(0);
+		VisualEffect e;
+		e.kind = kind;
+		e.x = x;
+		e.y = y;
+		e.timer = time;
+		e.max_timer = time;
+		e.size = size;
+		effects.insert_last(e);
 	}
 
 	GameEvent@[] take_events() {
@@ -533,7 +665,9 @@ class GameWorld {
 			emit(EVT_WAVE_START, player_x, player_y, wave, "Practice arena");
 			return;
 		}
-		bugs_remaining_to_spawn = 4 + wave * 2;
+		if (difficulty == DIFF_EASY) bugs_remaining_to_spawn = 4 + wave * 2;
+		else if (difficulty == DIFF_HARD) bugs_remaining_to_spawn = 6 + wave * 3;
+		else bugs_remaining_to_spawn = 5 + wave * 3;
 		boss_pending = (wave % 5 == 0);
 		spawn_timer = 0.25;
 		string msg = "Wave " + wave;
@@ -541,9 +675,11 @@ class GameWorld {
 		emit(EVT_WAVE_START, player_x, player_y, wave, msg);
 	}
 
-	void move_player(int dir) {
+	// Walks one step. keep_aim leaves the bow where the mouse points it
+	// (W A S D with mouse aiming); otherwise the bow turns to face the step.
+	void move_player(int dir, bool keep_aim = false) {
 		if (game_over) return;
-		player_dir = dir;
+		if (!keep_aim || !free_aim) face_cardinal(dir);
 		float nx = player_x + dir_dx(dir);
 		float ny = player_y + dir_dy(dir);
 		if (nx < ARENA_MIN || nx > ARENA_MAX || ny < ARENA_MIN || ny > ARENA_MAX) {
@@ -556,31 +692,83 @@ class GameWorld {
 		collect_nearby_pickups();
 	}
 
+	void face_cardinal(int dir) {
+		player_dir = dir;
+		aim_x = dir_dx(dir);
+		aim_y = dir_dy(dir);
+		free_aim = false;
+	}
+
+	// Points the bow at a spot in the garden (the mouse pointer).
+	bool set_aim_toward(float tx, float ty) {
+		if (game_over) return false;
+		float dx = tx - player_x;
+		float dy = ty - player_y;
+		float len = sqrt(dx * dx + dy * dy);
+		if (len < 0.3) return false;
+		aim_x = dx / len;
+		aim_y = dy / len;
+		free_aim = true;
+		player_dir = dir_from_vector(aim_x, aim_y);
+		return true;
+	}
+
+	string facing_name() {
+		return free_aim ? aim_name(aim_x, aim_y) : dir_name(player_dir);
+	}
+
 	void turn_player(int dir) {
 		if (game_over) return;
-		player_dir = dir;
+		face_cardinal(dir);
 		emit(EVT_TURN, player_x + dir_dx(dir) * 1.5, player_y + dir_dy(dir) * 1.5, dir, dir_name(dir));
 	}
 
+	// Starts filling the quiver again. Returns false if it is full or
+	// already being filled.
+	bool start_reload(bool automatic = false) {
+		if (game_over) return false;
+		if (reload_timer > 0.0 || quiver >= quiver_max) return false;
+		reload_timer = reload_time();
+		emit(EVT_RELOAD_START, player_x, player_y, automatic ? 1 : 0, automatic ? "Out of arrows, reloading" : "Reloading");
+		return true;
+	}
+
+	void finish_reload() {
+		reload_timer = 0.0;
+		quiver = quiver_max;
+		emit(EVT_RELOAD_DONE, player_x, player_y, quiver, "Reloaded");
+	}
+
 	// Shoots three high-speed, high-power arrows side by side at double-time
-	// cadence. Holding Enter shoots twice as fast again, and Power Boost
-	// doubles damage, speed, and score while speeding up reloads.
+	// cadence, the way the bow is aimed. Each arrow comes out of the quiver;
+	// an empty quiver reloads by itself. Holding Enter shoots twice as fast
+	// again, and Power Boost doubles damage, speed, and score.
 	bool shoot_arrow(bool held = false) {
 		if (game_over) return false;
 		if (fire_cooldown_timer > 0.0) return false;
-		// Sideways direction, square to the way the player is facing.
-		float side_x = dir_dy(player_dir);
-		float side_y = dir_dx(player_dir);
+		if (reload_timer > 0.0 || quiver <= 0) {
+			if (reload_timer <= 0.0) start_reload(true);
+			if (empty_click_timer <= 0.0) {
+				empty_click_timer = 0.3;
+				emit(EVT_QUIVER_EMPTY, player_x, player_y, 0);
+			}
+			return false;
+		}
+		// Sideways direction, square to the way the bow points.
+		float side_x = aim_y;
+		float side_y = -aim_x;
 		float[] offsets = {0.0, -1.5, 1.5};
 		int first_id = -1;
-		for (uint i = 0; i < offsets.length(); i++) {
-			float start_x = player_x + dir_dx(player_dir) * 0.35 + side_x * offsets[i];
-			float start_y = player_y + dir_dy(player_dir) * 0.35 + side_y * offsets[i];
+		for (uint i = 0; i < offsets.length() && quiver > 0; i++) {
+			float start_x = player_x + aim_x * 0.35 + side_x * offsets[i];
+			float start_y = player_y + aim_y * 0.35 + side_y * offsets[i];
 			// Next to the fence there is no room for a side arrow, so skip it.
 			if (start_x < ARENA_MIN || start_x > ARENA_MAX || start_y < ARENA_MIN || start_y > ARENA_MAX) continue;
 			ArrowProjectile a;
 			a.id = next_entity_id++;
 			a.dir = player_dir;
+			a.vx = aim_x;
+			a.vy = aim_y;
 			a.piercing = (piercing_timer > 0.0);
 			int base_dmg = a.piercing ? 3 : 2;
 			a.damage = (boost_timer > 0.0) ? (base_dmg * 2) : base_dmg;
@@ -592,6 +780,7 @@ class GameWorld {
 			a.alive = true;
 			arrows.insert_last(a);
 			arrows_fired++;
+			quiver--;
 			if (first_id < 0) first_id = a.id;
 		}
 
@@ -600,7 +789,8 @@ class GameWorld {
 		if (cd < 0.03) cd = 0.03;
 		fire_cooldown_timer = cd;
 		int overdrive = (rapid_timer > 0.0 || boost_timer > 0.0) ? 1 : 0;
-		emit(EVT_SHOOT, player_x + dir_dx(player_dir) * 0.5, player_y + dir_dy(player_dir) * 0.5, overdrive);
+		emit(EVT_SHOOT, player_x + aim_x * 0.5, player_y + aim_y * 0.5, overdrive);
+		if (quiver <= 0) start_reload(true);
 		return true;
 	}
 
@@ -632,8 +822,10 @@ class GameWorld {
 		a.is_bomb = true;
 		a.blast_radius = 4.5;
 		a.damage = (boost_timer > 0.0) ? 8 : 5;
-		a.x = player_x + dir_dx(player_dir) * 0.35;
-		a.y = player_y + dir_dy(player_dir) * 0.35;
+		a.vx = aim_x;
+		a.vy = aim_y;
+		a.x = player_x + aim_x * 0.35;
+		a.y = player_y + aim_y * 0.35;
 		a.speed = (boost_timer > 0.0) ? 64.0 : 48.0;
 		a.has_fly_sound = true;
 		a.alive = true;
@@ -664,10 +856,11 @@ class GameWorld {
 					kill_bug(b);
 					killed++;
 				} else {
-					float kx = (dist > 0.001) ? (dx / dist) : dir_dx(a.dir);
-					float ky = (dist > 0.001) ? (dy / dist) : dir_dy(a.dir);
+					float kx = (dist > 0.001) ? (dx / dist) : a.vx;
+					float ky = (dist > 0.001) ? (dy / dist) : a.vy;
 					b.x = as_clampf(b.x + kx * 2.0, ARENA_MIN, ARENA_MAX);
 					b.y = as_clampf(b.y + ky * 2.0, ARENA_MIN, ARENA_MAX);
+					b.hurt_flash = 0.2;
 					emit(EVT_BUG_HIT, b.x, b.y, b.id, bug_type_name(b.type) + " blasted, " + b.hp + " left");
 				}
 			}
@@ -685,7 +878,7 @@ class GameWorld {
 		b.x = as_clampf(bx, ARENA_MIN, ARENA_MAX);
 		b.y = as_clampf(by, ARENA_MIN, ARENA_MAX);
 		b.alive = true;
-		float mult = speed_multiplier();
+		float mult = speed_multiplier() * wave_speed_factor();
 		if (bug_type == BUG_BEETLE) {
 			b.max_hp = 1;
 			b.speed = 1.60 * mult;
@@ -708,7 +901,9 @@ class GameWorld {
 			b.speed = 1.35 * mult;
 			b.points = 150;
 		}
+		if (bug_type != BUG_BOSS) b.max_hp += wave_hp_bonus();
 		b.hp = b.max_hp;
+		b.dash_timer = 3.0 + float(random(0, 30)) * 0.1;
 		b.wander_angle = float(random(0, 359)) * 0.01745329;
 		b.wander_timer = 0.8;
 		b.spawn_timer = 6.0;
@@ -862,7 +1057,7 @@ class GameWorld {
 					}
 				} else if (p.type == PICKUP_RAPID) {
 					rapid_timer = 14.0;
-					emit(EVT_PICKUP_GET, p.x, p.y, p.type, "Rapid quiver for 14 seconds");
+					emit(EVT_PICKUP_GET, p.x, p.y, p.type, "Rapid quiver for 14 seconds, faster shooting and reloading");
 				} else if (p.type == PICKUP_PIERCING) {
 					piercing_timer = 14.0;
 					emit(EVT_PICKUP_GET, p.x, p.y, p.type, "Piercing arrows for 14 seconds");
@@ -913,12 +1108,7 @@ class GameWorld {
 			if (a.already_hit(b.id)) continue;
 			float dx = b.x - a.x;
 			float dy = b.y - a.y;
-			bool hit = false;
-			if (a.dir == DIR_UP || a.dir == DIR_DOWN) {
-				hit = (as_absf(dx) <= tol && as_absf(dy) <= tol);
-			} else {
-				hit = (as_absf(dy) <= tol && as_absf(dx) <= tol);
-			}
+			bool hit = (as_absf(dx) <= tol && as_absf(dy) <= tol);
 			if (hit) {
 				if (a.is_bomb) {
 					detonate_bomb(a);
@@ -930,6 +1120,7 @@ class GameWorld {
 				if (b.hp <= 0) {
 					kill_bug(b);
 				} else {
+					b.hurt_flash = 0.2;
 					emit(EVT_BUG_HIT, b.x, b.y, b.id, bug_type_name(b.type) + " hit, " + b.hp + " left");
 				}
 				if (!a.piercing) {
@@ -949,8 +1140,8 @@ class GameWorld {
 			int steps = int(ceil(total_dist / 0.35));
 			if (steps < 1) steps = 1;
 			float step_dist = total_dist / float(steps);
-			float adx = dir_dx(a.dir);
-			float ady = dir_dy(a.dir);
+			float adx = a.vx;
+			float ady = a.vy;
 
 			for (int s = 0; s < steps; s++) {
 				a.x += adx * step_dist;
@@ -978,11 +1169,13 @@ class GameWorld {
 			if (b.type == BUG_BOSS && difficulty != DIFF_PRACTICE) {
 				b.spawn_timer -= dt;
 				if (b.spawn_timer <= 0.0) {
-					b.spawn_timer = 6.0;
-					if (count_alive_bugs() < 7) {
+					// Later queens call their helpers more often, and wasps too.
+					int tier = (wave >= 5) ? ((wave / 5) - 1) : 0;
+					b.spawn_timer = as_clampf(6.0 - float(tier) * 1.0, 3.0, 6.0);
+					if (count_alive_bugs() < 8) {
 						float mx = as_clampf(b.x + float(random(-2, 2)), ARENA_MIN, ARENA_MAX);
 						float my = as_clampf(b.y + float(random(-2, 2)), ARENA_MIN, ARENA_MAX);
-						spawn_bug_at(BUG_FLY, mx, my);
+						spawn_bug_at((tier >= 1 && random(1, 100) <= 40) ? BUG_WASP : BUG_FLY, mx, my);
 					}
 				}
 			}
@@ -996,6 +1189,26 @@ class GameWorld {
 				float ny = to_py / dist;
 				float move_x = nx;
 				float move_y = ny;
+				float speed_now = b.speed;
+
+				// From wave 3, wasps buzz a warning, then dash straight at you.
+				if (b.type == BUG_WASP && difficulty != DIFF_PRACTICE && wave >= 3) {
+					if (b.dash_left > 0.0) {
+						b.dash_left -= dt;
+						speed_now = b.speed * 2.6;
+					} else if (b.dash_warn > 0.0) {
+						b.dash_warn -= dt;
+						speed_now = b.speed * 0.3;
+						if (b.dash_warn <= 0.0) b.dash_left = 0.7;
+					} else {
+						b.dash_timer -= dt;
+						if (b.dash_timer <= 0.0 && dist < 14.0) {
+							b.dash_warn = 0.6;
+							b.dash_timer = 4.0 + float(random(0, 30)) * 0.1;
+							emit(EVT_BUG_DASH, b.x, b.y, b.id, "Wasp dash");
+						}
+					}
+				}
 
 				if (b.type == BUG_FLY) {
 					b.wander_timer -= dt;
@@ -1019,8 +1232,8 @@ class GameWorld {
 					move_y = nx * s + ny * c;
 				}
 
-				b.x = as_clampf(b.x + move_x * b.speed * dt, ARENA_MIN, ARENA_MAX);
-				b.y = as_clampf(b.y + move_y * b.speed * dt, ARENA_MIN, ARENA_MAX);
+				b.x = as_clampf(b.x + move_x * speed_now * dt, ARENA_MIN, ARENA_MAX);
+				b.y = as_clampf(b.y + move_y * speed_now * dt, ARENA_MIN, ARENA_MAX);
 			}
 
 			// Re-evaluate distance after movement for bite check
@@ -1041,11 +1254,13 @@ class GameWorld {
 						kx /= dist;
 						ky /= dist;
 					} else {
-						kx = -dir_dx(player_dir);
-						ky = -dir_dy(player_dir);
+						kx = -aim_x;
+						ky = -aim_y;
 					}
 					b.x = as_clampf(b.x + kx * 3.0, ARENA_MIN, ARENA_MAX);
 					b.y = as_clampf(b.y + ky * 3.0, ARENA_MIN, ARENA_MAX);
+					b.dash_left = 0.0;
+					b.dash_warn = 0.0;
 
 					if (difficulty != DIFF_PRACTICE && hp <= 0) {
 						hp = 0;
@@ -1086,6 +1301,12 @@ class GameWorld {
 		if (rapid_timer > 0.0) rapid_timer = as_clampf(rapid_timer - dt, 0.0, 60.0);
 		if (piercing_timer > 0.0) piercing_timer = as_clampf(piercing_timer - dt, 0.0, 60.0);
 		if (boost_timer > 0.0) boost_timer = as_clampf(boost_timer - dt, 0.0, 60.0);
+		if (empty_click_timer > 0.0) empty_click_timer = as_clampf(empty_click_timer - dt, 0.0, 10.0);
+		if (reload_timer > 0.0) {
+			reload_timer -= dt;
+			if (reload_timer <= 0.0) finish_reload();
+		}
+		update_visuals(dt);
 
 		if (auto_burst_remaining > 0 && fire_cooldown_timer <= 0.0) {
 			if (shoot_arrow(true)) {
@@ -1118,13 +1339,13 @@ class GameWorld {
 				}
 			}
 		} else if (wave_active) {
-			int max_concurrent = as_clampi(2 + wave, 3, 6);
+			int max_concurrent = as_clampi(2 + wave, 3, (difficulty == DIFF_HARD) ? 9 : 8);
 			if (bugs_remaining_to_spawn > 0 && count_alive_bugs() < max_concurrent) {
 				spawn_timer -= dt;
 				if (spawn_timer <= 0.0) {
 					spawn_wave_bug();
-					float base_interval = 1.65 - float(wave) * 0.08;
-					spawn_timer = as_clampf(base_interval, 0.65, 1.65);
+					float base_interval = 1.65 - float(wave) * 0.1;
+					spawn_timer = as_clampf(base_interval, 0.5, 1.65);
 				}
 			}
 			if (bugs_remaining_to_spawn <= 0 && count_alive_bugs() == 0) {
@@ -1148,6 +1369,20 @@ class GameWorld {
 		}
 	}
 
+	// Counts down the picture effects (they do not change the game).
+	void update_visuals(float dt) {
+		game_time += dt;
+		if (banner_timer > 0.0) banner_timer -= dt;
+		if (hurt_flash > 0.0) hurt_flash -= dt;
+		for (int i = int(effects.length()) - 1; i >= 0; i--) {
+			effects[i].timer -= dt;
+			if (effects[i].timer <= 0.0) effects.remove_at(i);
+		}
+		for (uint i = 0; i < bugs.length(); i++) {
+			if (bugs[i].hurt_flash > 0.0) bugs[i].hurt_flash -= dt;
+		}
+	}
+
 	// Returns distance to closest alive bug aligned along player_dir within perpendicular tolerance 1.25, or -1.0 if none.
 	float get_aligned_bug_distance() {
 		float best = -1.0;
@@ -1156,21 +1391,8 @@ class GameWorld {
 			if (!b.alive) continue;
 			float dx = b.x - player_x;
 			float dy = b.y - player_y;
-			float forward = 0.0;
-			float perp = 999.0;
-			if (player_dir == DIR_UP) {
-				forward = dy;
-				perp = as_absf(dx);
-			} else if (player_dir == DIR_DOWN) {
-				forward = -dy;
-				perp = as_absf(dx);
-			} else if (player_dir == DIR_LEFT) {
-				forward = -dx;
-				perp = as_absf(dy);
-			} else if (player_dir == DIR_RIGHT) {
-				forward = dx;
-				perp = as_absf(dy);
-			}
+			float forward = dx * aim_x + dy * aim_y;
+			float perp = as_absf(dx * aim_y - dy * aim_x);
 			if (forward > 0.0 && perp <= 1.25) {
 				if (best < 0.0 || forward < best) best = forward;
 			}
@@ -1238,10 +1460,16 @@ class GameWorld {
 		return pickup_type_name(p.type) + ", " + describe_offset(p.x - player_x, p.y - player_y) + ", " + as_round_int(p.life_timer) + " seconds left";
 	}
 
+	string describe_quiver() {
+		if (reload_timer > 0.0) return "reloading";
+		return quiver + " of " + quiver_max + " arrows";
+	}
+
 	string describe_full_status() {
 		string msg = (difficulty == DIFF_PRACTICE)
 			? "Practice mode, infinite health, infinite arrow bombs"
 			: ("Health " + hp + " of " + max_hp + ", " + arrow_bombs + " arrow bombs");
+		msg += ", " + describe_quiver();
 		if (rapid_timer > 0.0) msg += ", Rapid quiver " + as_round_int(rapid_timer) + " seconds";
 		if (piercing_timer > 0.0) msg += ", Piercing arrows " + as_round_int(piercing_timer) + " seconds";
 		if (boost_timer > 0.0) msg += ", Power boost " + as_round_int(boost_timer) + " seconds";

@@ -1,0 +1,648 @@
+// Pictures and mouse support for sighted players.
+// The game is still played fully by ear: everything drawn here also has a
+// sound or speech. Drawing never changes the game.
+
+// Mouse clicks and wheel turns are caught as they happen, so even a very
+// quick click is never missed between two frames.
+bool[] g_click_latch = {false, false, false, false, false, false};
+float[] g_click_x = {0, 0, 0, 0, 0, 0};
+float[] g_click_y = {0, 0, 0, 0, 0, 0};
+float g_wheel_accum = 0.0;
+
+void gfx_on_mouse_down(int button, int clicks) {
+	if (button < 1 || button > 5) return;
+	g_click_latch[button] = true;
+	g_click_x[button] = MOUSE_ABSOLUTE_X;
+	g_click_y[button] = MOUSE_ABSOLUTE_Y;
+}
+
+void gfx_on_mouse_wheel(float x, float y) {
+	g_wheel_accum += y;
+}
+
+// The garden is 21 by 21 steps. In the game, y goes up; on screen, down.
+const int GFX_HUD_HEIGHT = 74;
+const int GFX_FOOTER_HEIGHT = 30;
+
+class GameView {
+	game_window@ win;
+	text_font@ font_small;
+	text_font@ font_normal;
+	text_font@ font_big;
+	bool ready = false;
+	int width = 960;
+	int height = 720;
+	float cell = 30.0;
+	float origin_x = 0.0;
+	float origin_y = 0.0;
+
+	// Mouse state. The mouse only takes part once it has clearly been moved
+	// (40 pixels) or clicked, so a pointer resting over the window, or a
+	// bumped mouse, never moves the menu or the bow of a keyboard player.
+	float mouse_x = -1.0;
+	float mouse_y = -1.0;
+	float last_mouse_x = -1.0;
+	float last_mouse_y = -1.0;
+	float travel = 0.0;
+	bool mouse_seen = false;   // the mouse is in use (moved or clicked)
+	bool mouse_moved = false;  // it moved since the last frame
+	int wheel = 0;             // mouse wheel turns since the last frame
+	timer settle;              // ignore the pointer for a moment at start
+	menu@ last_menu = null;
+	int last_menu_focus = -1;
+	string paused_text = "";
+
+	void setup(game_window@ w) {
+		@win = w;
+		if (@win == null) return;
+		@font_small = text_font("fonts/DejaVuSans.ttf", 14);
+		@font_normal = text_font("fonts/DejaVuSans.ttf", 18);
+		@font_big = text_font("fonts/DejaVuSans-Bold.ttf", 34);
+		if (!system_is_mobile) {
+			on_mouse_button_down += gfx_on_mouse_down;
+			on_mouse_wheel += gfx_on_mouse_wheel;
+		}
+		settle.restart();
+		if (@font_normal != null) @win.font = font_normal;
+		if (!system_is_mobile) {
+			win.set_resizable(true);
+			win.set_minimum_size(640, 520);
+			win.set_size(960, 760);
+		}
+		ready = true;
+	}
+
+	// Reads the window size and works out where the garden goes.
+	void layout() {
+		if (@win == null) return;
+		int w = 0;
+		int h = 0;
+		win.get_size(w, h);
+		if (w > 0) width = w;
+		if (h > 0) height = h;
+		float avail_w = float(width) - 20.0;
+		float avail_h = float(height - GFX_HUD_HEIGHT - GFX_FOOTER_HEIGHT) - 10.0;
+		float side = (avail_w < avail_h) ? avail_w : avail_h;
+		if (side < 105.0) side = 105.0;
+		cell = side / 21.0;
+		origin_x = (float(width) - cell * 21.0) / 2.0;
+		origin_y = float(GFX_HUD_HEIGHT) + 5.0;
+	}
+
+	float sx(float gx) {
+		return origin_x + (gx + 0.5) * cell;
+	}
+
+	float sy(float gy) {
+		return origin_y + (20.0 - gy + 0.5) * cell;
+	}
+
+	// Screen spot to garden spot.
+	float gx(float px) {
+		return (px - origin_x) / cell - 0.5;
+	}
+
+	float gy(float py) {
+		return 20.0 - ((py - origin_y) / cell - 0.5);
+	}
+
+	bool mouse_in_garden() {
+		if (!mouse_seen) return false;
+		return point_in_garden(mouse_x, mouse_y);
+	}
+
+	// Call once per frame. Phones have no mouse: taps stay touch gestures.
+	void read_mouse() {
+		mouse_moved = false;
+		wheel = 0;
+		if (system_is_mobile) return;
+		mouse_update();
+		if (g_wheel_accum >= 1.0 || g_wheel_accum <= -1.0) {
+			wheel = int(g_wheel_accum);
+			g_wheel_accum = 0.0;
+		}
+		float mx = MOUSE_ABSOLUTE_X;
+		float my = MOUSE_ABSOLUTE_Y;
+		if (settle.elapsed < 1000 || (last_mouse_x < 0.0 && last_mouse_y < 0.0)) {
+			// Just started: remember where the pointer is, but it is no move.
+			last_mouse_x = mx;
+			last_mouse_y = my;
+			mouse_x = mx;
+			mouse_y = my;
+			return;
+		}
+		float dx = mx - last_mouse_x;
+		float dy = my - last_mouse_y;
+		float d = sqrt(dx * dx + dy * dy);
+		if (d >= 2.0) {
+			mouse_moved = true;
+			travel += d;
+			if (travel >= 40.0) mouse_seen = true;
+			last_mouse_x = mx;
+			last_mouse_y = my;
+		}
+		mouse_x = mx;
+		mouse_y = my;
+	}
+
+	// The keyboard took over: the mouse must be moved clearly again.
+	void disengage() {
+		mouse_seen = false;
+		travel = 0.0;
+	}
+
+	// True once for each click of this button, with where it was clicked.
+	bool take_click(int button, float &out x, float &out y) {
+		x = mouse_x;
+		y = mouse_y;
+		if (system_is_mobile || button < 1 || button > 5) return false;
+		if (!g_click_latch[button]) return false;
+		g_click_latch[button] = false;
+		x = g_click_x[button];
+		y = g_click_y[button];
+		if (settle.elapsed < 300) return false;
+		mouse_seen = true;
+		mouse_x = x;
+		mouse_y = y;
+		return true;
+	}
+
+	void clear_clicks() {
+		for (uint i = 0; i < g_click_latch.length(); i++) g_click_latch[i] = false;
+	}
+
+	bool point_in_garden(float px, float py) {
+		return px >= origin_x && px <= origin_x + cell * 21.0 && py >= origin_y && py <= origin_y + cell * 21.0;
+	}
+
+	void text(const string&in t, float x, float y, uint r, uint g, uint b, text_font@ f = null) {
+		if (@font_normal == null) return; // no font could be loaded: pictures only
+		if (@f != null) @win.font = f;
+		win.draw_text(t, x, y, r, g, b);
+		if (@f != null && @font_normal != null) @win.font = font_normal;
+	}
+
+	int text_width(const string&in t, text_font@ f) {
+		if (@f == null) return int(t.length()) * 9;
+		int w = 0;
+		int h = 0;
+		f.get_string_size(t, w, h);
+		return w;
+	}
+
+	void text_centered(const string&in t, float cx, float y, uint r, uint g, uint b, text_font@ f) {
+		text(t, cx - float(text_width(t, f)) / 2.0, y, r, g, b, f);
+	}
+
+	void circle(float x, float y, float radius, uint r, uint g, uint b, bool filled = true) {
+		int rad = int(radius);
+		if (rad < 1) rad = 1;
+		win.draw_circle(x, y, rad, r, g, b, filled);
+	}
+
+	void thick_line(float x1, float y1, float x2, float y2, uint r, uint g, uint b, int thickness) {
+		float dx = x2 - x1;
+		float dy = y2 - y1;
+		float len = sqrt(dx * dx + dy * dy);
+		if (len < 0.01) return;
+		float nx = -dy / len;
+		float ny = dx / len;
+		for (int i = 0; i < thickness; i++) {
+			float o = float(i) - float(thickness - 1) / 2.0;
+			win.draw_line(x1 + nx * o, y1 + ny * o, x2 + nx * o, y2 + ny * o, r, g, b);
+		}
+	}
+
+	// ---- The game screen ----
+
+	void draw_world(GameWorld@ world, GameSettings@ settings) {
+		if (!ready) return;
+		layout();
+		win.clear(18, 32, 20);
+		draw_garden();
+		draw_pickups(world);
+		draw_effects(world);
+		draw_bugs(world);
+		draw_arrows(world);
+		draw_player(world, settings);
+		draw_hud(world);
+		draw_footer();
+		draw_banner(world);
+		if (!paused_text.empty()) {
+			float cy = origin_y + cell * 10.0;
+			win.draw_rect(0, cy - 12.0, float(width), 84.0, 10, 10, 20, true);
+			text_centered("Paused", float(width) / 2.0, cy - 4.0, 255, 255, 255, font_big);
+			text_centered(paused_text, float(width) / 2.0, cy + 40.0, 230, 230, 230, font_normal);
+		}
+		if (world.hurt_flash > 0.0) {
+			// A red edge when a bug bites.
+			for (int i = 0; i < 6; i++) {
+				win.draw_rect(float(i), float(i), float(width - i * 2), float(height - i * 2), 220, 30, 30, false);
+			}
+		}
+		if (!system_is_mobile && settings.mouse_aim && mouse_in_garden()) draw_crosshair();
+		win.present();
+	}
+
+	void draw_garden() {
+		float size = cell * 21.0;
+		// Fence around the garden.
+		float fence = cell * 0.3;
+		win.draw_rect(origin_x - fence, origin_y - fence, size + fence * 2.0, size + fence * 2.0, 120, 82, 45, true);
+		win.draw_rect(origin_x, origin_y, size, size, 62, 128, 52, true);
+		// Mown stripes.
+		for (int row = 0; row < 21; row += 2) {
+			win.draw_rect(origin_x, origin_y + float(row) * cell, size, cell, 70, 138, 58, true);
+		}
+		// Fence posts.
+		for (int i = 0; i <= 21; i += 3) {
+			float p = float(i) * cell;
+			win.draw_rect(origin_x + p - fence / 2.0, origin_y - fence * 1.4, fence, fence * 1.4, 90, 60, 30, true);
+			win.draw_rect(origin_x + p - fence / 2.0, origin_y + size, fence, fence * 1.4, 90, 60, 30, true);
+			win.draw_rect(origin_x - fence * 1.4, origin_y + p - fence / 2.0, fence * 1.4, fence, 90, 60, 30, true);
+			win.draw_rect(origin_x + size, origin_y + p - fence / 2.0, fence * 1.4, fence, 90, 60, 30, true);
+		}
+	}
+
+	void pickup_color(int t, uint &out r, uint &out g, uint &out b, string &out letter) {
+		r = 230; g = 230; b = 230; letter = "?";
+		if (t == PICKUP_HEALTH) { r = 230; g = 70; b = 90; letter = "+"; }
+		else if (t == PICKUP_MEGA_HEALTH) { r = 250; g = 250; b = 250; letter = "M"; }
+		else if (t == PICKUP_RAPID) { r = 80; g = 170; b = 250; letter = "R"; }
+		else if (t == PICKUP_PIERCING) { r = 60; g = 220; b = 220; letter = "P"; }
+		else if (t == PICKUP_BOMB) { r = 240; g = 140; b = 40; letter = "B"; }
+		else if (t == PICKUP_BOOST) { r = 250; g = 220; b = 40; letter = "!"; }
+	}
+
+	void draw_pickups(GameWorld@ world) {
+		for (uint i = 0; i < world.pickups.length(); i++) {
+			Pickup@ p = world.pickups[i];
+			if (!p.alive) continue;
+			// Blinks in its last 5 seconds.
+			if (p.life_timer < 5.0 && int(world.game_time * 6.0) % 2 == 0) continue;
+			uint r, g, b;
+			string letter;
+			pickup_color(p.type, r, g, b, letter);
+			float cx = sx(p.x);
+			float cy = sy(p.y);
+			float half = cell * 0.38;
+			win.draw_rect(cx - half - 2.0, cy - half - 2.0, half * 2.0 + 4.0, half * 2.0 + 4.0, 30, 30, 30, true);
+			win.draw_rect(cx - half, cy - half, half * 2.0, half * 2.0, r, g, b, true);
+			text_centered(letter, cx, cy - 9.0, 20, 20, 20, font_normal);
+		}
+	}
+
+	void bug_look(int t, float &out radius, uint &out r, uint &out g, uint &out b) {
+		radius = 0.4; r = 120; g = 75; b = 35;
+		if (t == BUG_FLY) { radius = 0.3; r = 150; g = 150; b = 170; }
+		else if (t == BUG_WASP) { radius = 0.4; r = 245; g = 200; b = 40; }
+		else if (t == BUG_TANK) { radius = 0.55; r = 40; g = 95; b = 70; }
+		else if (t == BUG_BOSS) { radius = 0.95; r = 150; g = 50; b = 175; }
+	}
+
+	void draw_bugs(GameWorld@ world) {
+		for (uint i = 0; i < world.bugs.length(); i++) {
+			Bug@ bug = world.bugs[i];
+			if (!bug.alive) continue;
+			float rad_cells;
+			uint r, g, b;
+			bug_look(bug.type, rad_cells, r, g, b);
+			float cx = sx(bug.x);
+			float cy = sy(bug.y);
+			float rad = rad_cells * cell;
+			// Which way it looks: toward the player.
+			float lx = world.player_x - bug.x;
+			float ly = -(world.player_y - bug.y);
+			float len = sqrt(lx * lx + ly * ly);
+			if (len > 0.001) { lx /= len; ly /= len; } else { lx = 0.0; ly = -1.0; }
+
+			if (bug.type == BUG_FLY) {
+				// Wings.
+				circle(cx - ly * rad * 0.9, cy + lx * rad * 0.9, rad * 0.6, 210, 225, 240);
+				circle(cx + ly * rad * 0.9, cy - lx * rad * 0.9, rad * 0.6, 210, 225, 240);
+			}
+			if (bug.dash_warn > 0.0 || bug.dash_left > 0.0) {
+				circle(cx, cy, rad + 5.0, 240, 40, 40);
+			}
+			// Legs for beetles.
+			if (bug.type == BUG_BEETLE || bug.type == BUG_TANK) {
+				for (int leg = -1; leg <= 1; leg++) {
+					float ox = lx * rad * 0.45 * float(leg);
+					float oy = ly * rad * 0.45 * float(leg);
+					win.draw_line(cx + ox - ly * rad * 1.35, cy + oy + lx * rad * 1.35, cx + ox + ly * rad * 1.35, cy + oy - lx * rad * 1.35, 30, 20, 10);
+				}
+			}
+			circle(cx, cy, rad + 2.0, 20, 20, 20);
+			if (bug.hurt_flash > 0.0) circle(cx, cy, rad, 255, 255, 255);
+			else circle(cx, cy, rad, r, g, b);
+			if (bug.type == BUG_WASP) {
+				thick_line(cx - ly * rad * 0.9, cy + lx * rad * 0.9, cx + ly * rad * 0.9, cy - lx * rad * 0.9, 25, 25, 25, 3);
+			} else if (bug.type == BUG_TANK) {
+				circle(cx, cy, rad * 0.6, 60, 130, 95, false);
+			} else if (bug.type == BUG_BOSS) {
+				// Crown.
+				float top = cy - rad - cell * 0.25;
+				win.draw_rect(cx - rad * 0.5, top, rad, cell * 0.25, 250, 210, 40, true);
+			}
+			// Eyes.
+			float ex = cx + lx * rad * 0.55;
+			float ey = cy + ly * rad * 0.55;
+			circle(ex - ly * rad * 0.3, ey + lx * rad * 0.3, rad * 0.18 + 1.0, 250, 250, 250);
+			circle(ex + ly * rad * 0.3, ey - lx * rad * 0.3, rad * 0.18 + 1.0, 250, 250, 250);
+			circle(ex - ly * rad * 0.3, ey + lx * rad * 0.3, rad * 0.08 + 1.0, 10, 10, 10);
+			circle(ex + ly * rad * 0.3, ey - lx * rad * 0.3, rad * 0.08 + 1.0, 10, 10, 10);
+			// Health bar for bugs that take more than one hit.
+			if (bug.max_hp > 1) {
+				float bw = cell * 1.0;
+				float top = cy - rad - 9.0;
+				if (bug.type == BUG_BOSS) top -= cell * 0.3;
+				win.draw_rect(cx - bw / 2.0, top, bw, 5.0, 40, 10, 10, true);
+				float frac = float(bug.hp) / float(bug.max_hp);
+				if (frac < 0.0) frac = 0.0;
+				win.draw_rect(cx - bw / 2.0, top, bw * frac, 5.0, 90, 230, 90, true);
+			}
+		}
+	}
+
+	void draw_arrows(GameWorld@ world) {
+		for (uint i = 0; i < world.arrows.length(); i++) {
+			ArrowProjectile@ a = world.arrows[i];
+			if (!a.alive) continue;
+			float cx = sx(a.x);
+			float cy = sy(a.y);
+			float dx = a.vx;
+			float dy = -a.vy;
+			if (a.is_bomb) {
+				circle(cx, cy, cell * 0.28, 40, 40, 40);
+				circle(cx + dx * cell * 0.2, cy + dy * cell * 0.2, cell * 0.1 + 1.0, 255, 120, 30);
+				continue;
+			}
+			uint r = 235;
+			uint g = 210;
+			uint b = 150;
+			if (a.piercing) { r = 90; g = 240; b = 240; }
+			if (world.boost_timer > 0.0) { r = 255; g = 170; b = 50; }
+			float tail_x = cx - dx * cell * 0.9;
+			float tail_y = cy - dy * cell * 0.9;
+			thick_line(tail_x, tail_y, cx, cy, r, g, b, 3);
+			// Feathers and point.
+			thick_line(tail_x, tail_y, tail_x - dy * cell * 0.15 - dx * cell * 0.15, tail_y + dx * cell * 0.15 - dy * cell * 0.15, 240, 240, 240, 2);
+			thick_line(tail_x, tail_y, tail_x + dy * cell * 0.15 - dx * cell * 0.15, tail_y - dx * cell * 0.15 - dy * cell * 0.15, 240, 240, 240, 2);
+			circle(cx, cy, 3.0, 250, 250, 250);
+		}
+	}
+
+	void draw_effects(GameWorld@ world) {
+		for (uint i = 0; i < world.effects.length(); i++) {
+			VisualEffect@ e = world.effects[i];
+			float t = 1.0 - e.timer / e.max_timer; // 0 at start, 1 at end
+			float cx = sx(e.x);
+			float cy = sy(e.y);
+			if (e.kind == FX_SPLAT) {
+				float rad = cell * e.size * (0.4 + t * 0.5);
+				circle(cx, cy, rad, 120, 180, 40);
+				circle(cx + rad * 0.6, cy - rad * 0.3, rad * 0.35, 150, 200, 50);
+				circle(cx - rad * 0.5, cy + rad * 0.5, rad * 0.3, 150, 200, 50);
+			} else if (e.kind == FX_BLAST) {
+				float rad = cell * e.size * (0.2 + t * 0.8);
+				circle(cx, cy, rad, 255, uint(200 - 120 * t), 40, false);
+				circle(cx, cy, rad * 0.97, 255, uint(160 - 100 * t), 30, false);
+				circle(cx, cy, rad * 0.5 * (1.0 - t), 255, 230, 120);
+			} else if (e.kind == FX_HIT) {
+				circle(cx, cy, cell * 0.5 * (0.5 + t), 255, 255, 255, false);
+			} else if (e.kind == FX_PICKUP) {
+				circle(cx, cy, cell * e.size * (0.3 + t), 255, 230, 90, false);
+			}
+		}
+	}
+
+	void draw_player(GameWorld@ world, GameSettings@ settings) {
+		float cx = sx(world.player_x);
+		float cy = sy(world.player_y);
+		float rad = cell * 0.45;
+		float ax = world.aim_x;
+		float ay = -world.aim_y;
+		// Aiming guide while the mouse aims.
+		if (world.free_aim) {
+			for (int d = 1; d <= 6; d++) {
+				float px = cx + ax * cell * (0.8 + float(d) * 0.7);
+				float py = cy + ay * cell * (0.8 + float(d) * 0.7);
+				circle(px, py, 2.0, 255, 255, 255);
+			}
+		}
+		bool blink = world.invuln_timer > 0.0 && int(world.game_time * 12.0) % 2 == 0;
+		circle(cx, cy, rad + 3.0, 15, 25, 60);
+		if (blink) circle(cx, cy, rad, 200, 220, 255);
+		else circle(cx, cy, rad, 60, 120, 235);
+		if (world.boost_timer > 0.0) circle(cx, cy, rad + 6.0, 255, 210, 40, false);
+		// The bow: a curve made of short lines across the aiming line.
+		float bx = cx + ax * rad * 1.35;
+		float by = cy + ay * rad * 1.35;
+		float px = -ay;
+		float py = ax;
+		float bend = rad * 0.55;
+		float span = rad * 1.35;
+		float prev_x = bx - px * span - ax * bend;
+		float prev_y = by - py * span - ay * bend;
+		for (int s = 1; s <= 8; s++) {
+			float u = -1.0 + float(s) * 0.25;
+			float curve = bend * (1.0 - u * u);
+			float qx = bx + px * span * u - ax * (bend - curve);
+			float qy = by + py * span * u - ay * (bend - curve);
+			thick_line(prev_x, prev_y, qx, qy, 95, 55, 20, 5);
+			prev_x = qx;
+			prev_y = qy;
+		}
+		// Bowstring.
+		win.draw_line(bx - px * span - ax * bend, by - py * span - ay * bend, bx + px * span - ax * bend, by + py * span - ay * bend, 240, 240, 240);
+		// Reload ring.
+		if (world.reload_timer > 0.0) {
+			float full = world.reload_time();
+			float frac = 1.0 - world.reload_timer / full;
+			if (frac < 0.0) frac = 0.0;
+			int steps = int(frac * 24.0);
+			for (int s = 0; s < steps; s++) {
+				float ang = float(s) / 24.0 * 6.2831853 - 1.5707963;
+				circle(cx + cos(ang) * (rad + 9.0), cy + sin(ang) * (rad + 9.0), 2.0, 255, 255, 255);
+			}
+		}
+	}
+
+	void draw_crosshair() {
+		float x = mouse_x;
+		float y = mouse_y;
+		circle(x, y, 11.0, 255, 255, 255, false);
+		circle(x, y, 12.0, 20, 20, 20, false);
+		win.draw_line(x - 16.0, y, x - 5.0, y, 255, 255, 255);
+		win.draw_line(x + 5.0, y, x + 16.0, y, 255, 255, 255);
+		win.draw_line(x, y - 16.0, x, y - 5.0, 255, 255, 255);
+		win.draw_line(x, y + 5.0, x, y + 16.0, 255, 255, 255);
+	}
+
+	void draw_hud(GameWorld@ world) {
+		win.draw_rect(0, 0, float(width), float(GFX_HUD_HEIGHT - 4), 24, 24, 34, true);
+		float x = 12.0;
+		// Line 1: wave, score, combo, bugs left.
+		string line1 = "Wave " + world.wave + "     Score " + world.score;
+		if (world.combo > 1) line1 += "     Combo x" + world.combo;
+		if (world.difficulty != DIFF_PRACTICE) line1 += "     Bugs left " + world.total_bugs_left_in_wave();
+		line1 += "     " + difficulty_name(world.difficulty);
+		text(line1, x, 6.0, 240, 240, 240);
+
+		// Line 2: health hearts, quiver bar, bombs, power-ups.
+		float y2 = 38.0;
+		if (world.difficulty == DIFF_PRACTICE) {
+			text("Practice", x, y2 - 3.0, 255, 150, 160, font_small);
+			x += 80.0;
+		} else {
+			for (int i = 0; i < world.max_hp; i++) {
+				bool full = i < world.hp;
+				win.draw_rect(x, y2, 14.0, 14.0, full ? 230 : 70, full ? 50 : 40, full ? 70 : 45, true);
+				x += 18.0;
+			}
+			x += 14.0;
+		}
+		// Quiver: one small bar per arrow.
+		text("Arrows", x, y2 - 3.0, 220, 220, 220, font_small);
+		x += 56.0;
+		float bar_w = 160.0;
+		win.draw_rect(x, y2, bar_w, 14.0, 50, 45, 40, true);
+		if (world.reload_timer > 0.0) {
+			float frac = 1.0 - world.reload_timer / world.reload_time();
+			if (frac < 0.0) frac = 0.0;
+			win.draw_rect(x, y2, bar_w * frac, 14.0, 120, 160, 255, true);
+			text("Reloading", x + 40.0, y2 - 3.0, 255, 255, 255, font_small);
+		} else {
+			float frac = float(world.quiver) / float(world.quiver_max);
+			uint r = (world.quiver <= 6) ? 240 : 225;
+			uint g = (world.quiver <= 6) ? 90 : 200;
+			win.draw_rect(x, y2, bar_w * frac, 14.0, r, g, 120, true);
+			text(world.quiver + " / " + world.quiver_max, x + bar_w + 8.0, y2 - 3.0, 230, 230, 230, font_small);
+		}
+		x += bar_w + 72.0;
+		string bombs = (world.difficulty == DIFF_PRACTICE) ? "Bombs: unlimited" : ("Bombs " + world.arrow_bombs);
+		text(bombs, x, y2 - 3.0, 255, 170, 80, font_small);
+		x += float(text_width(bombs, font_small)) + 20.0;
+		string powers = "";
+		if (world.rapid_timer > 0.0) powers += "Rapid " + as_round_int(world.rapid_timer) + "s   ";
+		if (world.piercing_timer > 0.0) powers += "Piercing " + as_round_int(world.piercing_timer) + "s   ";
+		if (world.boost_timer > 0.0) powers += "Boost " + as_round_int(world.boost_timer) + "s";
+		if (!powers.empty()) text(powers, x, y2 - 3.0, 120, 230, 255, font_small);
+	}
+
+	void draw_footer() {
+		string help = system_is_mobile
+			? "Swipe to walk. Double tap to shoot. Back to pause."
+			: "Arrows or W A S D: walk.  Mouse: aim.  Click or Enter: shoot.  Right click or B: bomb.  R: reload.  Esc: pause.";
+		text(help, 10.0, float(height - GFX_FOOTER_HEIGHT + 6), 180, 190, 180, font_small);
+	}
+
+	void draw_banner(GameWorld@ world) {
+		if (world.banner_timer <= 0.0 || world.banner_text.empty()) return;
+		float cy = origin_y + cell * 7.0;
+		int tw = text_width(world.banner_text, font_big);
+		float bw = float(tw) + 40.0;
+		if (bw > float(width) - 20.0) bw = float(width) - 20.0;
+		win.draw_rect(float(width) / 2.0 - bw / 2.0, cy - 10.0, bw, 60.0, 15, 15, 25, true);
+		text_centered(world.banner_text, float(width) / 2.0, cy, 255, 225, 90, font_big);
+	}
+
+	// ---- Menus ----
+
+	// Draws a menu, and lets the mouse point at and click its items.
+	// Returns the item clicked, or -1. right_click is set for the right button.
+	int draw_menu(menu@ m, bool &out right_click) {
+		right_click = false;
+		if (!ready) return -1;
+		layout();
+		read_mouse();
+		win.clear(20, 36, 26);
+		// Title and the rest of the menu's opening words.
+		string intro = m.intro_text;
+		string title = intro;
+		int dot = intro.find(". ");
+		if (dot > 0) title = intro.substr(0, dot);
+		text_centered("Arrow Shooter", float(width) / 2.0, 14.0, 255, 225, 90, font_big);
+		text_centered(title, float(width) / 2.0, 62.0, 220, 235, 220, font_normal);
+
+		int count = m.item_count;
+		int focused = m.focused_item;
+		// Arrow keys moved through this menu: the keyboard is in charge again.
+		if (@last_menu is @m && focused != last_menu_focus && !mouse_moved) disengage();
+		@last_menu = m;
+		float row_h = 34.0;
+		float top = 100.0;
+		int visible = int((float(height) - top - 90.0) / row_h);
+		if (visible < 3) visible = 3;
+		int first = 0;
+		if (count > visible) {
+			first = focused - visible / 2;
+			if (first < 0) first = 0;
+			if (first > count - visible) first = count - visible;
+		}
+		float box_w = float(width) - 80.0;
+		if (box_w > 760.0) box_w = 760.0;
+		float box_x = (float(width) - box_w) / 2.0;
+		int hovered = -1;
+		for (int i = first; i < count && i < first + visible; i++) {
+			float y = top + float(i - first) * row_h;
+			bool inside = mouse_seen && mouse_x >= box_x && mouse_x <= box_x + box_w && mouse_y >= y && mouse_y < y + row_h - 4.0;
+			if (inside) hovered = i;
+			if (i == focused) win.draw_rect(box_x, y, box_w, row_h - 4.0, 60, 110, 200, true);
+			else if (inside) win.draw_rect(box_x, y, box_w, row_h - 4.0, 45, 70, 60, true);
+			else win.draw_rect(box_x, y, box_w, row_h - 4.0, 32, 50, 40, true);
+			string t = m.get_item_text(i);
+			// Long lines are shortened here; the focused one is shown in full below.
+			int max_chars = int((box_w - 24.0) / 10.0);
+			if (int(t.length()) > max_chars) t = t.substr(0, max_chars - 3) + "...";
+			text(t, box_x + 12.0, y + 4.0, 255, 255, 255);
+		}
+		if (count > visible) {
+			text("More items: use the arrow keys or the mouse wheel", box_x, top + float(visible) * row_h, 170, 190, 170, font_small);
+		}
+		// The focused item in full, for long lines such as How to Play.
+		if (focused >= 0 && focused < count) {
+			string full = m.get_item_text(focused);
+			if (int(full.length()) > int((box_w - 24.0) / 10.0)) {
+				float fy = float(height) - 84.0;
+				win.draw_rect(10.0, fy - 6.0, float(width) - 20.0, 80.0, 15, 25, 20, true);
+				if (@font_normal != null) win.draw_text_wrapped(full, 20.0, fy, width - 40, 240, 240, 200);
+			}
+		}
+		if (!system_is_mobile) {
+			text("Mouse: point and click to choose. Right click: go back.", 10.0, float(height - 22), 160, 180, 160, font_small);
+		}
+		win.present();
+
+		if (system_is_mobile) return -1;
+		// Pointing at an item focuses it (and the screen reader says it).
+		if (mouse_moved && mouse_seen && hovered >= 0 && hovered != focused) {
+			m.set_focused_item(hovered, true);
+			focused = hovered;
+		}
+		last_menu_focus = focused;
+		float cx = 0.0;
+		float cy = 0.0;
+		if (take_click(1, cx, cy)) {
+			for (int i = first; i < count && i < first + visible; i++) {
+				float y = top + float(i - first) * row_h;
+				if (cx >= box_x && cx <= box_x + box_w && cy >= y && cy < y + row_h - 4.0) {
+					last_menu_focus = i;
+					return i;
+				}
+			}
+		}
+		if (take_click(3, cx, cy)) right_click = true;
+		// Mouse wheel moves through the items.
+		if (wheel != 0 && count > 0) {
+			int to = focused + (wheel > 0 ? -1 : 1);
+			if (to < 0) to = 0;
+			if (to >= count) to = count - 1;
+			if (to != focused) m.set_focused_item(to, true);
+			last_menu_focus = to;
+		}
+		return -1;
+	}
+}
+
+GameView g_view;

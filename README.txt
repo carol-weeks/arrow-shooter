@@ -1,5 +1,5 @@
-Arrow Shooter v1.5.0
-Accessible Directional Bug-Shooting Audio Game
+Arrow Shooter v1.6.0
+Accessible Directional Bug-Shooting Audio Game, with pictures and mouse play
 for Windows (NVDA), Linux and Sona (Linda), and Android (TalkBack)
 Built with NVGT (NonVisual Gaming Toolkit)
 
@@ -8,7 +8,28 @@ HOW TO PLAY
 Bugs are invading the 21x21 garden! Listen closely with headphones or stereo
 speakers to hear where each bug is buzzing, skittering, or crawling around you.
 Use your arrow keys to walk and aim, press Enter for rapid double-time triple
-arrows, or press B to blast swarms with an arrow bomb!
+arrows, or press B to blast swarms with an arrow bomb! Watch your quiver: press
+R to reload.
+
+WHAT'S NEW IN 1.6.0
+-------------------
+- Pictures: the garden, you and your bow, every bug, arrows, bombs, items,
+  your health, arrows and bombs are now drawn on screen, and so are the menus.
+  The game is still played fully by ear.
+- Mouse play for sighted players: point to aim in any direction, left click to
+  shoot (hold to keep shooting), right click for an arrow bomb, middle click to
+  reload. Walk with W A S D while the bow keeps aiming at the pointer. Click
+  menu items, right click to go back. The mouse only takes over once you
+  clearly move it or click, so a resting or bumped mouse never moves your bow
+  or the menu. Turn it off in Settings, "Mouse Aiming and Shooting".
+- Reloadable arrows: your quiver holds 36 arrows (45 on Easy, 30 on Hard). Each
+  shot uses 3. Press R to reload; an empty quiver reloads by itself. Reloading
+  takes 1.3 seconds (1 on Easy, 1.6 on Hard), half that with Rapid Quiver.
+- Harder waves: more bugs per wave, bugs get a little faster every wave, and
+  from wave 4 they take more hits. From wave 3 wasps buzz a rising warning and
+  then dash at you. Swarm Queens call helpers faster in later waves.
+- Key changes: R now reloads (radar is Space only), and the score key moved
+  from S to G, because W A S D walk.
 
 CONTROLS
 --------
@@ -19,25 +40,44 @@ CONTROLS
   by side at double time. Hold Enter down to fire even faster.
 - B, F, or Ctrl + Enter: Launch an arrow bomb that explodes in a 4.5-step radius,
   blasting nearby bugs.
-- Space or R: Radar ping. Plays a sonar ping at the nearest bug, speaks where
+- W / A / S / D: Walk up, left, down and right, like the arrow keys.
+- R: Reload your quiver. It also reloads by itself when empty.
+- Space: Radar ping. Plays a sonar ping at the nearest bug, speaks where
   it is, and how many bugs are in the garden.
-- C: Speak your current coordinates and facing direction.
-- H: Speak your current health, arrow bombs, and active power-up timers.
+- C: Speak your current coordinates and which way your bow points.
+- H: Speak your current health, arrow bombs, arrows in your quiver, and
+  active power-up timers.
 - Q: Speak where the nearest item or power-up is and how long it stays.
-- S: Speak your score, wave number, combo, and remaining bugs.
+- G: Speak your score, wave number, combo, and remaining bugs.
 - T: Toggle the target alignment tick sound on or off.
 - Tab: Toggle 3D HRTF headphone spatial audio on or off.
 - Minus / Equals (or Page Down / Page Up): Lower or raise master volume.
 - P or Escape: Pause the game or open the pause menu.
 - Alt + F4: Exit the game.
 
+MOUSE (FOR SIGHTED PLAYERS)
+---------------------------
+- Point in the garden: aim your bow that way, at any angle.
+- Left click: shoot. Hold the left button to keep shooting.
+- Right click: launch an arrow bomb toward the pointer.
+- Middle click: reload.
+- W A S D: walk while the bow keeps aiming at the pointer. The arrow keys turn
+  the bow straight up, down, left or right again.
+- In menus: point at an item to hear it, click to choose it, right click to go
+  back, and turn the mouse wheel to move through the items.
+- Settings, "Mouse Aiming and Shooting", turns all of this off.
+
 BUGS
 ----
 - Beetle (1 HP): Steady crawling skitter.
 - Fly (1 HP): Fast zigzagging buzz.
-- Wasp (2 HP): Aggressive drone that flies straight toward you.
+- Wasp (2 HP): Aggressive drone that flies straight toward you. From wave 3 it
+  buzzes a rising warning, then dashes at you fast.
 - Tank Beetle (3 HP): Heavy slow armored rumble.
-- Swarm Queen Boss (Wave 5, 10, 15...): Heavy boss hum that summons helper flies.
+- Swarm Queen Boss (Wave 5, 10, 15...): Heavy boss hum that summons helper flies,
+  and from wave 10 helper wasps too.
+Bugs get faster every wave (up to 40 percent faster by wave 11), and from wave 4
+(wave 5 on Easy) every bug takes more hits.
 
 ITEMS AND POWER-UPS
 -------------------
@@ -48,7 +88,8 @@ press Q to hear where it is:
 - Health Potion: Restores 2 health points.
 - Medkit: Restores 4 health points (or +50 points at full health).
 - Arrow Bomb Crate: Adds 2 arrow bombs (or +50 points when full).
-- Rapid Quiver: Boosts firing speed even further for 14 seconds.
+- Rapid Quiver: Boosts firing speed even further and reloads twice as fast
+  for 14 seconds.
 - Piercing Arrows: Extra damage and arrows pass through multiple bugs for 14 seconds.
 - Power Boost: Doubles arrow damage, arrow speed, score, and boosts walking speed
   and reload speed for 15 seconds.
@@ -73,6 +114,8 @@ TOUCH SCREEN AND ANDROID
   - Tap and hold with two fingers: where the nearest power-up is.
   - Tap once with three fingers: your position and which way you face.
   - Swipe up with three fingers: launch an arrow bomb.
+  - Swipe left or right with three fingers: reload. (With TalkBack on, an
+    empty quiver reloads by itself.)
   - Swipe down with three fingers, or the Back button: pause, or go back in a menu.
 - Double tap with three fingers, or F12: choose where speech goes: automatic,
   always TalkBack, or always the phone's own voice. Also in Settings, under

@@ -18,3 +18,4 @@ __pycache__/
 *.idsig
 *.keystore
 result
+tests/shots/

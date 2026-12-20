@@ -4,6 +4,7 @@
 
 ## Features
 
+- Version 1.6.0: pictures of the garden, bugs, arrows and menus; mouse aiming and shooting for sighted players; reloadable arrows (R); harder waves with faster, tougher bugs and dashing wasps. The score key moved from S to G, and R now reloads (radar is Space).
 - Version 1.5.1: every sound is 24-bit, 48,000 Hz, stereo WAV.
 
 - **Pure arrow-key, Enter, and Arrow Bomb gameplay**: Move and aim Up, Down, Left, or Right with the arrow keys, hold Shift + Arrow to turn in place, press or hold Enter to shoot triple high-power arrows at double-time speed, and press B, F, or Ctrl + Enter to launch explosive Arrow Bombs.
@@ -21,9 +22,12 @@
 - **Shift + Arrow key**: Turn in place without stepping.
 - **Enter**: Shoot three high-speed, high-power arrows side by side at double time; hold Enter to fire even faster.
 - **B, F, or Ctrl + Enter**: Launch an explosive Arrow Bomb (4.5-step blast radius).
-- **Space or R**: Radar ping (plays a ping from the nearest bug, speaks where it is, and how many bugs are in the garden).
+- **W, A, S, D**: Walk, like the arrow keys. With mouse aiming, the bow keeps pointing at the mouse.
+- **R**: Reload the quiver (36 arrows, 45 on Easy, 30 on Hard; each shot uses 3). An empty quiver reloads by itself.
+- **Mouse**: point to aim at any angle, left click to shoot (hold to keep shooting), right click for an arrow bomb, middle click to reload. Menus can be clicked; right click goes back. The mouse only takes over after a clear move or click. Off switch in Settings.
+- **Space**: Radar ping (plays a ping from the nearest bug, speaks where it is, and how many bugs are in the garden).
 - **Q**: Speak where the nearest item or power-up is and how long it stays.
-- **C / H / S**: Speak Coordinates and facing / Health, bombs, and power-ups / Score, wave, and combo.
+- **C / H / G**: Speak Coordinates and facing / Health, bombs, arrows, and power-ups / Score, wave, and combo.
 - **T**: Toggle target alignment tick.
 - **Tab**: Toggle 3D HRTF headphone mode.
 - **Minus / Equals (or Page Down / Page Up)**: Adjust master volume.
@@ -49,6 +53,10 @@ nvgt -c -pwindows arrow_shooter.nvgt
 nvgt -c -plinux arrow_shooter.nvgt
 nvgt -c -pandroid arrow_shooter.nvgt   # needs the Android SDK (ANDROID_HOME)
 
+# Check the pictures and the mouse: clicks a menu item, aims and shoots with
+# the mouse, reloads, and saves pictures in tests/shots/ (private test setup)
+nix-shell -p 'python3.withPackages(p:[p.pygobject3])' dbus xvfb pulseaudio xdotool speechd imagemagick --run tests/linux_mouse_check.sh
+
 # Check that the Linux build speaks through Linda's speak service
 # (private test setup: nothing reaches your screen, speakers or screen reader)
 nix-build
@@ -57,11 +65,14 @@ nix-shell -p 'python3.withPackages(p:[p.pygobject3])' dbus xvfb pulseaudio xdoto
 
 Note for Android: NVGT 0.90 passes an empty argument to `aapt2`, which then fails with "failed to open file". Put a small `aapt2` in front of the real one that drops empty arguments.
 
-To regenerate the 39 synthesized WAV sound files using Python 3:
+To regenerate the 43 synthesized WAV sound files (24-bit, 48 kHz, stereo) using Python 3, or only some of them by name:
 
 ```bash
 python3 tools/generate_sounds.py
+python3 tools/generate_sounds.py reload_start.wav bug_dash.wav
 ```
+
+The on-screen text uses the DejaVu Sans font, in `fonts/` with its license (`fonts/DejaVu-LICENSE.txt`).
 
 ## License
 

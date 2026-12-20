@@ -18,6 +18,7 @@ string[] touch_gesture_help = {
 	"Swipe left then right in one motion (double tap and hold with TalkBack on): health, arrow bombs, and active power-ups or boosts.",
 	"Swipe right then left in one motion (double tap and hold with TalkBack on): score, wave and bugs left.",
 	"When TalkBack is off or paused: swipe with one finger to walk, double tap with one finger to shoot a double-time burst, swipe up with three fingers for an arrow bomb, swipe with two fingers to turn in place, tap once with two fingers for score, double tap with two fingers for health and bombs, tap and hold with two fingers for nearest item, tap once with three fingers for your position, and swipe down with three fingers to pause.",
+	"Reloading: your quiver reloads by itself when it is empty. When TalkBack is off or paused, swipe left or right with three fingers to reload sooner.",
 	"Tap and hold with one finger: radar ping, says where the nearest bug is and how many bugs are left.",
 	"Double tap with three fingers, or F12 on a keyboard: on Android, choose where speech goes: automatic, always TalkBack, or always the phone's own voice.",
 	"Automatic speech moves between TalkBack and the phone's own voice within 1 second whenever you pause or resume TalkBack.",
@@ -83,7 +84,7 @@ void populate_touch_keymap(dictionary@ map, bool talkback_on) {
 	map.set("swipe_up_down1f", KEY_B);
 	map.set("swipe_down_up1f", KEY_Q);
 	map.set("swipe_left_right1f", KEY_H);
-	map.set("swipe_right_left1f", KEY_S);
+	map.set("swipe_right_left1f", KEY_G);
 	// Multi-finger gestures for direct touch / TalkBack paused
 	int[] turn_up = {KEY_LSHIFT, KEY_UP};
 	int[] turn_down = {KEY_LSHIFT, KEY_DOWN};
@@ -93,11 +94,13 @@ void populate_touch_keymap(dictionary@ map, bool talkback_on) {
 	map.set("swipe_down2f", turn_down);
 	map.set("swipe_left2f", turn_left);
 	map.set("swipe_right2f", turn_right);
-	map.set("single_tap2f", KEY_S);
+	map.set("single_tap2f", KEY_G);
 	map.set("double_tap2f", KEY_H);
 	map.set("long_press2f", KEY_Q);
 	map.set("single_tap3f", KEY_C);
 	map.set("swipe_up3f", KEY_B);
+	map.set("swipe_left3f", KEY_R);
+	map.set("swipe_right3f", KEY_R);
 	map.set("swipe_down3f", KEY_ESCAPE);
 	map.set("double_tap3f", KEY_F12);
 }
@@ -218,6 +221,17 @@ void menu_touch_callback(menu@ m, string data) {
 	touch_monitor();
 	touch_release_simulated_keys();
 	if (key_pressed(KEY_AC_BACK)) {
+		simulate_key_down(KEY_ESCAPE);
+		g_back_escape_down = true;
+	}
+	// Pictures of the menu, and pointing and clicking with the mouse.
+	bool right_click = false;
+	int clicked = g_view.draw_menu(m, right_click);
+	if (clicked >= 0) {
+		m.set_focused_item(clicked, false);
+		simulate_key_down(KEY_RETURN);
+		g_menu_sim_key = KEY_RETURN;
+	} else if (right_click && !g_back_escape_down) {
 		simulate_key_down(KEY_ESCAPE);
 		g_back_escape_down = true;
 	}

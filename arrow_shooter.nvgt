@@ -1,20 +1,24 @@
 // Arrow Shooter: Accessible 2D directional bug-shooting audio game for Windows, Linux and Android.
-// Built with NVGT (NonVisual Gaming Toolkit).
+// Built with NVGT (NonVisual Gaming Toolkit). Played by ear, with pictures and
+// mouse aiming for sighted players too.
 
 #pragma asset "sounds"
+#pragma asset "fonts"
 #pragma document "README.txt"
 
 #include "src/game_logic.nvgt"
 #include "src/audio_manager.nvgt"
 #include "src/ui_menus.nvgt"
 #include "src/touch_controls.nvgt"
+#include "src/graphics.nvgt"
 
 void drain_keys() {
 	touch_release_simulated_keys();
 	timer t;
 	while (t.elapsed < 300) {
 		touch_monitor();
-		if (!key_down(KEY_RETURN) && !key_down(KEY_NUMPAD_ENTER) && !key_down(KEY_ESCAPE) && !key_down(KEY_SPACE) && !key_down(KEY_B) && !key_down(KEY_F)) {
+		g_view.read_mouse();
+		if (!key_down(KEY_RETURN) && !key_down(KEY_NUMPAD_ENTER) && !key_down(KEY_ESCAPE) && !key_down(KEY_SPACE) && !key_down(KEY_B) && !key_down(KEY_F) && !mouse_down(1) && !mouse_down(2) && !mouse_down(3)) {
 			break;
 		}
 		wait(10);
@@ -26,12 +30,15 @@ void drain_keys() {
 	key_pressed(KEY_SPACE);
 	key_pressed(KEY_B);
 	key_pressed(KEY_F);
+	key_pressed(KEY_R);
+	g_view.clear_clicks();
 }
 
 void speak_health_status(GameWorld@ world) {
 	string msg = (world.difficulty == DIFF_PRACTICE)
 		? "Practice mode, infinite health, infinite arrow bombs"
 		: ("Health " + world.hp + " of " + world.max_hp + ", " + world.arrow_bombs + " arrow bombs");
+	msg += ", " + world.describe_quiver();
 	if (world.rapid_timer > 0.0) {
 		msg += ", Rapid quiver " + as_round_int(world.rapid_timer) + " seconds";
 	}
@@ -119,22 +126,29 @@ string run_game(int difficulty, GameSettings@ settings, HighScores@ scores, Audi
 		if (key_pressed(KEY_P)) {
 			audio.pause_world();
 			say("Paused. Press P to resume or Escape for menu.", true);
+			g_view.paused_text = "Paused. Press P to resume, or Escape for the menu.";
 			while (true) {
 				wait(10);
 				touch_monitor();
+				g_view.read_mouse();
+				g_view.draw_world(world, settings);
 				if (key_pressed(KEY_F4) && (key_down(KEY_LALT) || key_down(KEY_RALT))) {
 					audio.stop_all(true);
 					settings.save();
 					scores.save();
 					exit();
 				}
-				if (key_pressed(KEY_P)) {
+				float px = 0.0;
+				float py = 0.0;
+				if (key_pressed(KEY_P) || g_view.take_click(1, px, py)) {
+					g_view.paused_text = "";
 					drain_keys();
 					audio.resume_world(settings);
 					say("Resumed", true);
 					break;
 				}
 				if (back_pressed()) {
+					g_view.paused_text = "";
 					string res = handle_pause_overlay(world, settings, scores, audio);
 					if (res != "resume") return res;
 					break;
@@ -144,41 +158,60 @@ string run_game(int difficulty, GameSettings@ settings, HighScores@ scores, Audi
 			continue;
 		}
 
-		// Movement & directional aiming (Up, Down, Left, Right; Shift+Arrow turns in place)
+		// Movement & directional aiming (Up, Down, Left, Right; Shift+Arrow turns in place).
+		// W A S D walk too; with mouse aiming they keep the bow on the mouse pointer.
 		bool shift_held = key_down(KEY_LSHIFT) || key_down(KEY_RSHIFT);
 		if (shift_held) {
+			if (key_down(KEY_UP) || key_down(KEY_DOWN) || key_down(KEY_LEFT) || key_down(KEY_RIGHT)) g_view.disengage();
 			if (key_pressed(KEY_UP)) world.turn_player(DIR_UP);
 			else if (key_pressed(KEY_DOWN)) world.turn_player(DIR_DOWN);
 			else if (key_pressed(KEY_LEFT)) world.turn_player(DIR_LEFT);
 			else if (key_pressed(KEY_RIGHT)) world.turn_player(DIR_RIGHT);
 			step_repeat_timer = 0.0;
 		} else {
-			int pressed_dir = -1;
-			if (key_pressed(KEY_UP)) pressed_dir = DIR_UP;
-			else if (key_pressed(KEY_DOWN)) pressed_dir = DIR_DOWN;
-			else if (key_pressed(KEY_LEFT)) pressed_dir = DIR_LEFT;
-			else if (key_pressed(KEY_RIGHT)) pressed_dir = DIR_RIGHT;
-
+			bool wasd = false;
+			int pressed_dir = pressed_walk_dir(wasd);
+			if (pressed_dir != -1 && !wasd) g_view.disengage();
 			if (pressed_dir != -1) {
-				world.move_player(pressed_dir);
+				world.move_player(pressed_dir, wasd);
 				step_repeat_timer = world.player_step_delay(false);
 			} else {
-				int held_dir = -1;
-				if (key_down(KEY_UP)) held_dir = DIR_UP;
-				else if (key_down(KEY_DOWN)) held_dir = DIR_DOWN;
-				else if (key_down(KEY_LEFT)) held_dir = DIR_LEFT;
-				else if (key_down(KEY_RIGHT)) held_dir = DIR_RIGHT;
-
+				int held_dir = held_walk_dir(wasd);
 				if (held_dir != -1) {
 					step_repeat_timer -= dt;
 					if (step_repeat_timer <= 0.0) {
-						world.move_player(held_dir);
+						world.move_player(held_dir, wasd);
 						step_repeat_timer = world.player_step_delay(true);
 					}
 				} else {
 					step_repeat_timer = 0.0;
 				}
 			}
+		}
+
+		// Mouse: point to aim, left button shoots, right button throws an
+		// arrow bomb, middle button reloads. Not on phones (taps are gestures).
+		g_view.read_mouse();
+		if (!system_is_mobile && settings.mouse_aim) {
+			float cx = 0.0;
+			float cy = 0.0;
+			// Follow the pointer when it moves, and while walking with W A S D.
+			if (g_view.mouse_in_garden() && (g_view.mouse_moved || world.free_aim)) {
+				world.set_aim_toward(g_view.gx(g_view.mouse_x), g_view.gy(g_view.mouse_y));
+			}
+			if (g_view.take_click(1, cx, cy)) {
+				if (g_view.point_in_garden(cx, cy)) world.set_aim_toward(g_view.gx(cx), g_view.gy(cy));
+				world.shoot_arrow(false);
+			} else if (mouse_down(1) && g_view.mouse_seen) {
+				world.shoot_arrow(true);
+			}
+			if (g_view.take_click(3, cx, cy)) {
+				if (g_view.point_in_garden(cx, cy)) world.set_aim_toward(g_view.gx(cx), g_view.gy(cy));
+				world.shoot_bomb();
+			}
+			if (g_view.take_click(2, cx, cy)) world.start_reload();
+		} else {
+			g_view.clear_clicks();
 		}
 
 		// Launch Arrow Bombs with B, F, or Ctrl+Enter; shoot high-power triple arrows at double time with Enter
@@ -195,12 +228,19 @@ string run_game(int difficulty, GameSettings@ settings, HighScores@ scores, Audi
 			}
 		}
 
+		// Reload the quiver.
+		if (key_pressed(KEY_R)) {
+			if (!world.start_reload()) {
+				say(world.reload_timer > 0.0 ? "Already reloading" : "Quiver is full", true);
+			}
+		}
+
 		// Accessible helper & status keys
-		if (key_pressed(KEY_SPACE) || key_pressed(KEY_R)) {
+		if (key_pressed(KEY_SPACE)) {
 			audio.play_radar(world);
 		}
 		if (key_pressed(KEY_C)) {
-			say("Position " + as_round_int(world.player_x) + ", " + as_round_int(world.player_y) + ", facing " + dir_name(world.player_dir), true);
+			say("Position " + as_round_int(world.player_x) + ", " + as_round_int(world.player_y) + ", facing " + world.facing_name(), true);
 		}
 		if (key_pressed(KEY_H)) {
 			speak_health_status(world);
@@ -208,7 +248,7 @@ string run_game(int difficulty, GameSettings@ settings, HighScores@ scores, Audi
 		if (key_pressed(KEY_Q)) {
 			say(world.describe_nearest_pickup(), true);
 		}
-		if (key_pressed(KEY_S)) {
+		if (key_pressed(KEY_G)) {
 			speak_score_status(world);
 		}
 		if (key_pressed(KEY_T)) {
@@ -237,6 +277,7 @@ string run_game(int difficulty, GameSettings@ settings, HighScores@ scores, Audi
 
 		world.update(dt);
 		audio.sync_world(world, settings, dt);
+		g_view.draw_world(world, settings);
 
 		if (world.game_over) {
 			audio.stop_all(true);
@@ -256,8 +297,40 @@ string run_game(int difficulty, GameSettings@ settings, HighScores@ scores, Audi
 	return "main_menu";
 }
 
+// Which way the player starts to walk this frame: arrow keys, or W A S D
+// (wasd is set true for those).
+int pressed_walk_dir(bool &out wasd) {
+	wasd = false;
+	if (key_pressed(KEY_UP)) return DIR_UP;
+	if (key_pressed(KEY_DOWN)) return DIR_DOWN;
+	if (key_pressed(KEY_LEFT)) return DIR_LEFT;
+	if (key_pressed(KEY_RIGHT)) return DIR_RIGHT;
+	wasd = true;
+	if (key_pressed(KEY_W)) return DIR_UP;
+	if (key_pressed(KEY_S)) return DIR_DOWN;
+	if (key_pressed(KEY_A)) return DIR_LEFT;
+	if (key_pressed(KEY_D)) return DIR_RIGHT;
+	wasd = false;
+	return -1;
+}
+
+int held_walk_dir(bool &out wasd) {
+	wasd = false;
+	if (key_down(KEY_UP)) return DIR_UP;
+	if (key_down(KEY_DOWN)) return DIR_DOWN;
+	if (key_down(KEY_LEFT)) return DIR_LEFT;
+	if (key_down(KEY_RIGHT)) return DIR_RIGHT;
+	wasd = true;
+	if (key_down(KEY_W)) return DIR_UP;
+	if (key_down(KEY_S)) return DIR_DOWN;
+	if (key_down(KEY_A)) return DIR_LEFT;
+	if (key_down(KEY_D)) return DIR_RIGHT;
+	wasd = false;
+	return -1;
+}
+
 void main() {
-	show_window("Arrow Shooter");
+	g_view.setup(show_window("Arrow Shooter"));
 
 	GameSettings settings;
 	settings.load();

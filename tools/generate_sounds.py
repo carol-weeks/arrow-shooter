@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
-"""Synthesize all 39 WAV sound effects for Arrow Shooter (44.1 kHz, 16-bit PCM).
+"""Synthesize all 43 WAV sound effects for Arrow Shooter (48 kHz, 24-bit PCM, stereo).
 
-Spatialized game sounds are strictly 1-channel mono so NVGT HRTF and 2D panning
-work accurately. Ambience, fanfares, and UI confirmation stingers are stereo.
+Every file is written as 24-bit, 48,000 Hz stereo WAV. Sounds made in mono
+(the ones placed around the player) get the same signal on both sides, so
+NVGT HRTF and 2D panning still work. Ambience and fanfares are true stereo.
+
+Run with file names to make only those, for example:
+    python3 tools/generate_sounds.py reload_start.wav reload_done.wav
 Looping sounds are generated cleanly with exact integer cycle counts or smooth
 crossfaded loop boundaries so they loop without clicks.
 """
@@ -18,7 +22,7 @@ import struct
 import wave
 from typing import Callable, List, Sequence, Tuple
 
-SAMPLE_RATE = 44100
+SAMPLE_RATE = 48000
 TWO_PI = 2.0 * math.pi
 
 PROGRESS_PATH = "/home/josh/.local/state/sona/progress/arrow-shooter-sounds.json"
@@ -41,38 +45,32 @@ def save_progress(percent: int, step: str) -> None:
         fh.flush()
 
 
-def clamp_sample(val: float) -> int:
-    """Convert normalized float [-1, 1] into signed 16-bit PCM integer."""
+def clamp_sample(val: float) -> bytes:
+    """Convert normalized float [-1, 1] into a signed 24-bit PCM sample."""
     if val > 0.98:
         val = 0.98
     elif val < -0.98:
         val = -0.98
-    return int(round(val * 32767.0))
-
-
-def write_wav_mono(path: str, samples: Sequence[float]) -> None:
-    """Write 1-channel 16-bit PCM WAV file."""
-    with wave.open(path, "wb") as wf:
-        wf.setnchannels(1)
-        wf.setsampwidth(2)
-        wf.setframerate(SAMPLE_RATE)
-        data = struct.pack(f"<{len(samples)}h", *(clamp_sample(s) for s in samples))
-        wf.writeframes(data)
+    return int(round(val * 8388607.0)).to_bytes(3, "little", signed=True)
 
 
 def write_wav_stereo(path: str, left: Sequence[float], right: Sequence[float]) -> None:
-    """Write 2-channel 16-bit PCM WAV file."""
+    """Write a 24-bit, 48 kHz stereo PCM WAV file."""
     n = min(len(left), len(right))
-    interleaved: List[int] = []
+    frames = bytearray()
     for i in range(n):
-        interleaved.append(clamp_sample(left[i]))
-        interleaved.append(clamp_sample(right[i]))
+        frames += clamp_sample(left[i])
+        frames += clamp_sample(right[i])
     with wave.open(path, "wb") as wf:
         wf.setnchannels(2)
-        wf.setsampwidth(2)
+        wf.setsampwidth(3)
         wf.setframerate(SAMPLE_RATE)
-        data = struct.pack(f"<{len(interleaved)}h", *interleaved)
-        wf.writeframes(data)
+        wf.writeframes(bytes(frames))
+
+
+def write_wav_mono(path: str, samples: Sequence[float]) -> None:
+    """Write a mono-made sound as 24-bit stereo, the same on both sides."""
+    write_wav_stereo(path, samples, samples)
 
 
 def lowpass_inplace(samples: List[float], alpha: float) -> List[float]:
@@ -671,6 +669,78 @@ def gen_menu_edge() -> List[float]:
     return fade_edges(out, 1.5, 14.0)
 
 
+def gen_reload_start() -> List[float]:
+    """Arrows sliding into the quiver: a woody rattle of shafts (mono ~0.45s)."""
+    n = int(SAMPLE_RATE * 0.45)
+    out = [0.0] * n
+    rng = random.Random(77)
+    for k in range(7):
+        st = 0.02 + k * 0.055 + rng.uniform(-0.01, 0.01)
+        s_idx = int(st * SAMPLE_RATE)
+        clen = int(0.05 * SAMPLE_RATE)
+        f = rng.uniform(900.0, 1400.0)
+        for j in range(clen):
+            if s_idx + j >= n:
+                break
+            dt = j / SAMPLE_RATE
+            env = math.exp(-dt * 70.0)
+            sig = math.sin(TWO_PI * f * dt) * 0.4 + math.sin(TWO_PI * f * 1.53 * dt) * 0.25 + rng.uniform(-1.0, 1.0) * 0.35
+            out[s_idx + j] += sig * env * 0.45
+    # A soft leather swish under the rattle.
+    swish = [rng.uniform(-1.0, 1.0) for _ in range(n)]
+    swish = lowpass_inplace(swish, 0.08)
+    for i in range(n):
+        t = i / float(n)
+        out[i] += swish[i] * math.sin(math.pi * t) * 0.5
+    return fade_edges(out, 4.0, 30.0)
+
+
+def gen_reload_done() -> List[float]:
+    """Bright wooden click-clack: the quiver is full (mono ~0.16s)."""
+    n = int(SAMPLE_RATE * 0.16)
+    out = [0.0] * n
+    for st, f in ((0.0, 1500.0), (0.06, 2100.0)):
+        s_idx = int(st * SAMPLE_RATE)
+        clen = int(0.06 * SAMPLE_RATE)
+        for j in range(clen):
+            if s_idx + j >= n:
+                break
+            dt = j / SAMPLE_RATE
+            env = math.exp(-dt * 85.0)
+            out[s_idx + j] += (math.sin(TWO_PI * f * dt) * 0.6 + math.sin(TWO_PI * f * 2.4 * dt) * 0.2) * env * 0.6
+    return fade_edges(out, 1.0, 15.0)
+
+
+def gen_quiver_empty() -> List[float]:
+    """Empty bowstring twang with no arrow (mono ~0.14s)."""
+    n = int(SAMPLE_RATE * 0.14)
+    out: List[float] = []
+    for i in range(n):
+        t = i / SAMPLE_RATE
+        env = math.exp(-t * 38.0)
+        f = 196.0
+        sig = math.sin(TWO_PI * f * t) * 0.5 + math.sin(TWO_PI * f * 2.0 * t) * 0.18
+        out.append(sig * env * 0.5)
+    return fade_edges(out, 1.0, 20.0)
+
+
+def gen_bug_dash() -> List[float]:
+    """Angry rising wasp buzz: a wasp is about to dash at you (mono ~0.6s)."""
+    n = int(SAMPLE_RATE * 0.6)
+    out: List[float] = []
+    phase = 0.0
+    for i in range(n):
+        t = i / SAMPLE_RATE
+        frac = t / 0.6
+        f = 170.0 + 260.0 * frac * frac
+        phase += TWO_PI * f / SAMPLE_RATE
+        lfo = 0.6 + 0.4 * math.sin(TWO_PI * 22.0 * t)
+        sig = 0.5 * math.sin(phase) + 0.3 * math.sin(phase * 2.0) + 0.2 * math.sin(phase * 3.0)
+        env = min(1.0, frac * 4.0)
+        out.append(sig * lfo * env * 0.6)
+    return fade_edges(out, 2.0, 40.0)
+
+
 def main() -> None:
     out_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "sounds")
     os.makedirs(out_dir, exist_ok=True)
@@ -714,9 +784,17 @@ def main() -> None:
         ("menu_select.wav", lambda: write_wav_stereo(os.path.join(out_dir, "menu_select.wav"), *gen_chord_fanfare([(0.0, 659.25), (0.05, 880.00)], 0.18, 16.0))),
         ("menu_edge.wav", lambda: write_wav_mono(os.path.join(out_dir, "menu_edge.wav"), gen_menu_edge())),
         ("menu_open.wav", lambda: write_wav_stereo(os.path.join(out_dir, "menu_open.wav"), *gen_chord_fanfare([(0.0, 440.0), (0.06, 554.37), (0.12, 659.25)], 0.28, 12.0))),
+        ("reload_start.wav", lambda: write_wav_mono(os.path.join(out_dir, "reload_start.wav"), gen_reload_start())),
+        ("reload_done.wav", lambda: write_wav_mono(os.path.join(out_dir, "reload_done.wav"), gen_reload_done())),
+        ("quiver_empty.wav", lambda: write_wav_mono(os.path.join(out_dir, "quiver_empty.wav"), gen_quiver_empty())),
+        ("bug_dash.wav", lambda: write_wav_mono(os.path.join(out_dir, "bug_dash.wav"), gen_bug_dash())),
         ("menu_close.wav", lambda: write_wav_stereo(os.path.join(out_dir, "menu_close.wav"), *gen_chord_fanfare([(0.0, 587.33), (0.06, 440.0)], 0.22, 13.0))),
     ]
 
+    import sys
+    wanted = set(sys.argv[1:])
+    if wanted:
+        tasks = [t for t in tasks if t[0] in wanted]
     total = len(tasks)
     next_pct = 10
     for idx, (name, fn) in enumerate(tasks, start=1):

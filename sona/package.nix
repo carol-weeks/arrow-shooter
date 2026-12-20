@@ -10,7 +10,7 @@
 , libpulseaudio, alsa-lib, pipewire, speechd-minimal, udev, libdecor }:
 
 let
-  version = "1.5.1";
+  version = "1.6.0";
   libs = [ dbus.lib libarchive.lib libx11 libxext libxcursor libxi libxrandr
     libxfixes libxscrnsaver libxrender libxinerama libxkbcommon wayland libGL
     libpulseaudio alsa-lib pipewire speechd-minimal udev.out libdecor ];
@@ -19,7 +19,7 @@ in stdenv.mkDerivation {
   inherit version;
   src = if bundle != null then bundle else fetchurl {
     url = "https://github.com/sona-groop/arrow-shooter/releases/download/v${version}/ArrowShooter-Linux.tar.gz";
-    hash = "sha256-352zlO/fu129Ttl2yag6cfDeSvZg6508Xfu9MiSi274=";
+    hash = "sha256-ppmXA5KIbqFXJ9ZInHjtQ/NZefplGS/lFXAbntaxqiA=";
   };
   sourceRoot = ".";
   nativeBuildInputs = [ makeWrapper ];
@@ -29,7 +29,7 @@ in stdenv.mkDerivation {
   installPhase = ''
     runHook preInstall
     mkdir -p $out/share/arrow-shooter $out/bin $out/share/applications
-    cp -r ArrowShooter sounds README.txt $out/share/arrow-shooter/
+    cp -r ArrowShooter sounds fonts README.txt $out/share/arrow-shooter/
     chmod +x $out/share/arrow-shooter/ArrowShooter
     makeWrapper $out/share/arrow-shooter/ArrowShooter $out/bin/arrow-shooter \
       --chdir $out/share/arrow-shooter \

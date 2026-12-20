@@ -119,6 +119,16 @@ class AudioManager {
 			} else if (evt.type == EVT_BOMB_EMPTY) {
 				pool.play_stationary_extended("sounds/bomb_empty.wav", false, 0.0, 0.0, 0.0, 100.0);
 				say(evt.text, true);
+			} else if (evt.type == EVT_RELOAD_START) {
+				pool.play_stationary_extended("sounds/reload_start.wav", false, 0.0, 0.0, -2.0, (world.rapid_timer > 0.0) ? 140.0 : 100.0);
+				// Speak only when it happens by itself, so the player knows why the bow is quiet.
+				if (evt.int_val == 1 && !world.game_over) say(evt.text, false);
+			} else if (evt.type == EVT_RELOAD_DONE) {
+				pool.play_stationary_extended("sounds/reload_done.wav", false, 0.0, 0.0, -1.0, 100.0);
+			} else if (evt.type == EVT_QUIVER_EMPTY) {
+				pool.play_stationary_extended("sounds/quiver_empty.wav", false, 0.0, 0.0, -2.0, 100.0);
+			} else if (evt.type == EVT_BUG_DASH) {
+				pool.play_extended_2d("sounds/bug_dash.wav", world.player_x, world.player_y, evt.x, evt.y, 0.0, 0, 0, 0, 0, false, 0.0, 0.0, 0.0, 100.0);
 			} else if (evt.type == EVT_ARROW_WALL) {
 				pool.play_extended_2d("sounds/arrow_wall.wav", world.player_x, world.player_y, evt.x, evt.y, 0.0, 0, 0, 0, 0, false, 0.0, 0.0, -3.0, 100.0);
 			} else if (evt.type == EVT_BUG_SPAWN) {

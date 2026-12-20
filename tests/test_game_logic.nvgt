@@ -316,7 +316,7 @@ void test_wave_progression_and_boss() {
 	w.reset(DIFF_NORMAL);
 	w.allow_random_drops = false;
 	assert_eq_int(w.wave, 1, "Starts on Wave 1");
-	assert_eq_int(w.bugs_remaining_to_spawn, 6, "Wave 1 has 6 bugs");
+	assert_eq_int(w.bugs_remaining_to_spawn, 8, "Normal wave 1 has 8 bugs");
 
 	// Clear wave 1 manually
 	w.bugs_remaining_to_spawn = 0;
@@ -499,6 +499,144 @@ void test_talkback_and_android_burst() {
 	assert_true(full.find("Power Boost") >= 0, "Full status includes nearest item");
 }
 
+void test_quiver_and_reload() {
+	GameWorld w;
+	w.reset(DIFF_NORMAL);
+	w.allow_random_drops = false;
+	w.bugs_remaining_to_spawn = 0;
+	w.spawn_timer = 999.0;
+	assert_eq_int(w.quiver, 36, "Normal quiver holds 36 arrows");
+	w.turn_player(DIR_UP);
+	w.shoot_arrow();
+	assert_eq_int(w.quiver, 33, "A triple shot uses 3 arrows");
+	assert_true(w.describe_quiver() == "33 of 36 arrows", "Quiver is described in words");
+
+	// Manual reload refills after the reload time.
+	w.take_events();
+	assert_true(w.start_reload(), "R starts a reload");
+	assert_true(has_event(w.take_events(), EVT_RELOAD_START), "Reload start event");
+	assert_true(!w.start_reload(), "A second reload does nothing");
+	w.fire_cooldown_timer = 0.0;
+	assert_true(!w.shoot_arrow(), "No shooting while reloading");
+	assert_true(has_event(w.take_events(), EVT_QUIVER_EMPTY), "Shooting while reloading clicks");
+	for (int i = 0; i < 30; i++) w.update(0.05);
+	assert_eq_int(w.quiver, 36, "Quiver is full after reloading");
+	assert_true(w.reload_timer <= 0.0, "Reload finished");
+
+	// A full quiver does not reload.
+	assert_true(!w.start_reload(), "Full quiver does not reload");
+
+	// Emptying the quiver starts a reload by itself.
+	for (int i = 0; i < 12; i++) {
+		w.fire_cooldown_timer = 0.0;
+		w.shoot_arrow();
+	}
+	assert_eq_int(w.quiver, 0, "Twelve triple shots empty the quiver");
+	assert_true(w.reload_timer > 0.0, "Empty quiver reloads by itself");
+	assert_near(w.reload_timer, 1.3, 0.01, "Normal reload takes 1.3 seconds");
+
+	// Rapid Quiver reloads twice as fast; Easy and Hard differ.
+	GameWorld r;
+	r.reset(DIFF_NORMAL);
+	r.rapid_timer = 10.0;
+	assert_near(r.reload_time(), 0.65, 0.01, "Rapid Quiver halves the reload time");
+	GameWorld e;
+	e.reset(DIFF_EASY);
+	assert_eq_int(e.quiver_max, 45, "Easy quiver holds 45 arrows");
+	GameWorld h;
+	h.reset(DIFF_HARD);
+	assert_eq_int(h.quiver_max, 30, "Hard quiver holds 30 arrows");
+	assert_near(h.reload_time(), 1.6, 0.01, "Hard reload takes 1.6 seconds");
+	assert_true(h.describe_full_status().find("30 of 30 arrows") >= 0, "Full status includes the quiver");
+}
+
+void test_mouse_aim() {
+	GameWorld w;
+	w.reset(DIFF_NORMAL);
+	w.allow_random_drops = false;
+	w.bugs_remaining_to_spawn = 0;
+	w.spawn_timer = 999.0;
+
+	// Aim up and to the right at a beetle on the diagonal and hit it.
+	Bug@ b = w.spawn_bug_at(BUG_BEETLE, 15.0, 15.0);
+	b.speed = 0.0;
+	assert_true(w.set_aim_toward(15.0, 15.0), "Mouse aims at a spot");
+	assert_true(w.free_aim, "Mouse aim is free aim");
+	assert_true(w.facing_name() == "Up and right", "Diagonal aim is spoken as Up and right");
+	assert_near(w.aim_x, 0.7071, 0.01, "Aim line X is diagonal");
+	w.shoot_arrow();
+	for (int i = 0; i < 10; i++) w.update(0.03);
+	assert_true(!b.alive, "Diagonal arrow hits the beetle");
+
+	// Aligned tick follows the mouse aim.
+	Bug@ c = w.spawn_bug_at(BUG_TANK, 5.0, 15.0);
+	c.speed = 0.0;
+	w.set_aim_toward(5.0, 15.0);
+	assert_near(w.get_aligned_bug_distance(), 7.07, 0.05, "Aligned distance along a diagonal");
+
+	// W A S D walking keeps the mouse aim; arrow keys turn the bow.
+	float ax = w.aim_x;
+	w.move_player(DIR_RIGHT, true);
+	assert_near(w.aim_x, ax, 0.001, "Walking with keep_aim keeps the bow aim");
+	assert_true(w.free_aim, "Still free aim after a W A S D step");
+	w.move_player(DIR_DOWN);
+	assert_true(!w.free_aim, "An arrow key step ends free aim");
+	assert_eq_int(w.player_dir, DIR_DOWN, "Arrow key step faces down");
+	assert_near(w.aim_y, -1.0, 0.001, "Aim line points down");
+
+	// Aiming at yourself does nothing.
+	assert_true(!w.set_aim_toward(w.player_x, w.player_y), "Aiming at your own spot is ignored");
+	assert_eq_int(dir_from_vector(-0.9, 0.3), DIR_LEFT, "Nearest direction is Left");
+	assert_true(aim_name(0.0, -1.0) == "Down", "Straight down is Down");
+}
+
+void test_harder_waves() {
+	GameWorld w;
+	w.reset(DIFF_NORMAL);
+	w.allow_random_drops = false;
+	w.bugs_remaining_to_spawn = 0;
+	w.spawn_timer = 999.0;
+	assert_near(w.wave_speed_factor(), 1.0, 0.001, "Wave 1 bugs move at normal speed");
+	Bug@ early = w.spawn_bug_at(BUG_BEETLE, 0.0, 0.0);
+	assert_eq_int(early.max_hp, 1, "Wave 1 beetle has 1 health");
+
+	w.wave = 7;
+	assert_near(w.wave_speed_factor(), 1.24, 0.001, "Wave 7 bugs are 24 percent faster");
+	assert_eq_int(w.wave_hp_bonus(), 2, "Wave 7 bugs have 2 extra health");
+	Bug@ late = w.spawn_bug_at(BUG_BEETLE, 0.0, 20.0);
+	assert_eq_int(late.max_hp, 3, "Wave 7 beetle needs two arrows");
+	assert_near(late.speed, 1.6 * 1.24, 0.01, "Wave 7 beetle is faster");
+	w.wave = 30;
+	assert_near(w.wave_speed_factor(), 1.4, 0.001, "Speed tops out at 40 percent faster");
+
+	GameWorld e;
+	e.reset(DIFF_EASY);
+	assert_eq_int(e.bugs_remaining_to_spawn, 6, "Easy wave 1 has 6 bugs");
+	GameWorld h;
+	h.reset(DIFF_HARD);
+	assert_eq_int(h.bugs_remaining_to_spawn, 9, "Hard wave 1 has 9 bugs");
+
+	// From wave 3 a wasp warns, then dashes.
+	GameWorld d;
+	d.reset(DIFF_NORMAL);
+	d.allow_random_drops = false;
+	d.bugs_remaining_to_spawn = 0;
+	d.spawn_timer = 999.0;
+	d.wave = 3;
+	Bug@ wasp = d.spawn_bug_at(BUG_WASP, 10.0, 20.0);
+	wasp.dash_timer = 0.01;
+	d.take_events();
+	d.update(0.02);
+	assert_true(has_event(d.take_events(), EVT_BUG_DASH), "Wasp buzzes a dash warning");
+	assert_true(wasp.dash_warn > 0.0, "Wasp waits before dashing");
+	float y0 = wasp.y;
+	for (int i = 0; i < 31; i++) d.update(0.02);
+	assert_true(wasp.dash_left > 0.0, "Wasp is dashing after the warning");
+	float y1 = wasp.y;
+	d.update(0.1);
+	assert_true((y1 - wasp.y) > wasp.speed * 0.1 * 2.0, "Dashing wasp moves much faster");
+}
+
 void main() {
 	test_spawn_and_walls();
 	test_movement_and_turn_in_place();
@@ -514,6 +652,9 @@ void main() {
 	test_places_and_speech_choice();
 	test_arrow_bombs_and_arena_items();
 	test_talkback_and_android_burst();
+	test_quiver_and_reload();
+	test_mouse_aim();
+	test_harder_waves();
 
 	println("Arrow Shooter Logic Tests: " + g_passed + " passed, " + g_failed + " failed.");
 	if (g_failed > 0) exit(1);
