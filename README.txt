@@ -1,4 +1,4 @@
-Arrow Shooter v1.8.0
+Arrow Shooter v1.9.0
 Accessible Directional Bug-Shooting Audio Game, with pictures and mouse play
 for Windows (NVDA), Linux and Sona (Linda), and Android (TalkBack)
 Built with NVGT (NonVisual Gaming Toolkit)
@@ -10,6 +10,11 @@ speakers to hear where each bug is buzzing, skittering, or crawling around you.
 Use your arrow keys to walk and aim, press Enter for rapid double-time triple
 arrows, or press B to blast swarms with an arrow bomb! Watch your quiver: press
 R to reload.
+
+WHAT'S NEW IN 1.9.0
+-------------------
+- Touch screens on laptops and desktop computers. See TOUCH SCREEN ON A
+  COMPUTER.
 
 WHAT'S NEW IN 1.8.0
 -------------------
@@ -68,6 +73,26 @@ CONTROLS
 - Minus / Equals (or Page Down / Page Up): Lower or raise master volume.
 - P or Escape: Pause the game or open the pause menu.
 - Alt + F4: Exit the game.
+
+TOUCH SCREEN ON A COMPUTER
+--------------------------
+For laptops and desktops with a touch screen (Windows and Linux). Settings,
+"Touch Screen", has three choices:
+- On-screen buttons (the usual choice, for sighted players): once you touch
+  the screen, buttons appear beside the garden.
+  - The arrow pad on the left walks. Hold a button to keep walking, and slide
+    your thumb to another arrow without lifting it.
+  - Tap the garden to aim and shoot at that spot. Hold your finger on the
+    garden to keep shooting; move it to aim.
+  - On the right: Shoot (hold to keep shooting), Bomb, Reload, Heli,
+    Get out (while driving) and Pause.
+  - You can walk with one hand and shoot with the other at the same time.
+  - In menus, tap an item to choose it, or use the Up, Down and Back buttons.
+  - Until you touch the screen, nothing changes for keyboard and mouse players.
+- Phone gestures: the same swipes and taps as on Android (see TOUCH SCREEN
+  AND ANDROID), for players who do not look at the screen.
+- Off: the touch screen does nothing in the game.
+A tap is never also taken as a mouse click.
 
 ARROW HELICOPTERS
 -----------------

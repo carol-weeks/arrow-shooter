@@ -1,0 +1,279 @@
+// Touch screens on laptops and desktop computers.
+// Phones keep their own gestures (src/touch_controls.nvgt). On a computer the
+// player picks one of these in Settings:
+//   On-screen buttons (for sighted players): an arrow pad to walk, buttons to
+//     shoot, bomb, reload, launch a helicopter, get out of a vehicle and
+//     pause; tap or hold the garden to aim and shoot there. Menus are tapped.
+//   Phone gestures: the same swipes and taps as on Android.
+//   Off.
+// The buttons only appear once a finger has touched the screen, so keyboard
+// and mouse players never see them.
+
+const int TOUCH_MODE_BUTTONS = 0;
+const int TOUCH_MODE_GESTURES = 1;
+const int TOUCH_MODE_OFF = 2;
+
+const int TB_UP = 0;
+const int TB_DOWN = 1;
+const int TB_LEFT = 2;
+const int TB_RIGHT = 3;
+const int TB_SHOOT = 4;
+const int TB_BOMB = 5;
+const int TB_RELOAD = 6;
+const int TB_HELI = 7;
+const int TB_VEHICLE = 8;
+const int TB_PAUSE = 9;
+const int TB_COUNT = 10;
+
+const int TT_GARDEN = -1; // a finger in the garden aims and shoots
+const int TT_NONE = -2;   // a finger somewhere else does nothing
+
+string touch_mode_name(int mode) {
+	if (mode == TOUCH_MODE_GESTURES) return "Phone gestures";
+	if (mode == TOUCH_MODE_OFF) return "Off";
+	return "On-screen buttons";
+}
+
+class TouchButton {
+	float x = 0.0;
+	float y = 0.0;
+	float w = 0.0;
+	float h = 0.0;
+	string label;
+	bool visible = true;
+
+	bool contains(float px, float py) {
+		return visible && px >= x && px <= x + w && py >= y && py <= y + h;
+	}
+}
+
+class TouchPoint {
+	uint64 id = 0;
+	float x = 0.0;
+	float y = 0.0;
+	float start_x = 0.0;
+	float start_y = 0.0;
+	int target = TT_NONE;
+	uint64 down_ms = 0;
+}
+
+class TouchScreen {
+	int mode = TOUCH_MODE_BUTTONS;
+	bool seen = false; // a finger has touched this screen
+	uint64 last_touch_ms = 0;
+	TouchButton[] buttons(TB_COUNT);
+	TouchPoint@[] points;
+	bool[] pressed(TB_COUNT);
+	bool garden_pressed = false;
+	float garden_press_x = 0.0;
+	float garden_press_y = 0.0;
+	bool tap_ready = false;
+	float tap_x = 0.0;
+	float tap_y = 0.0;
+	float garden_x = 0.0;
+	float garden_y = 0.0;
+	float garden_size = 0.0;
+
+	TouchScreen() {
+		string[] labels = {"Up", "Down", "Left", "Right", "Shoot", "Bomb", "Reload", "Heli", "Get out", "Pause"};
+		for (int i = 0; i < TB_COUNT; i++) {
+			buttons[i].label = labels[i];
+			pressed[i] = false;
+		}
+	}
+
+	// On-screen buttons are in use on this computer.
+	bool active() {
+		return !system_is_mobile && mode == TOUCH_MODE_BUTTONS && seen;
+	}
+
+	// Places the buttons beside the garden: the arrow pad on the left, the
+	// action buttons in a column on the right.
+	void layout(int width, int height, float gx, float gy, float gsize, bool driving, int footer) {
+		garden_x = gx;
+		garden_y = gy;
+		garden_size = gsize;
+		float margin = gx;
+		float b = (margin - 24.0) / 3.0;
+		if (b > 80.0) b = 80.0;
+		if (b < 36.0) b = 36.0;
+		float cx = margin / 2.0;
+		float cy = float(height - footer) - b * 1.5 - 14.0;
+		set_button(TB_UP, cx - b / 2.0, cy - b * 1.5, b, b);
+		set_button(TB_DOWN, cx - b / 2.0, cy + b * 0.5, b, b);
+		set_button(TB_LEFT, cx - b * 1.5, cy - b / 2.0, b, b);
+		set_button(TB_RIGHT, cx + b * 0.5, cy - b / 2.0, b, b);
+		float rx = gx + gsize + 12.0;
+		float rw = float(width) - rx - 12.0;
+		if (rw > 150.0) rw = 150.0;
+		if (rw < 60.0) rw = 60.0;
+		float bh = 54.0;
+		float y = float(height - footer) - 10.0;
+		int[] order = {TB_SHOOT, TB_BOMB, TB_RELOAD, TB_HELI, TB_VEHICLE, TB_PAUSE};
+		for (uint i = 0; i < order.length(); i++) {
+			int id = order[i];
+			bool show = (id != TB_VEHICLE) || driving;
+			buttons[id].visible = show;
+			if (!show) continue;
+			float hgt = (id == TB_SHOOT) ? bh * 1.6 : bh;
+			y -= hgt;
+			set_button(id, rx, y, rw, hgt - 8.0);
+			y -= 4.0;
+		}
+	}
+
+	void set_button(int id, float x, float y, float w, float h) {
+		buttons[id].x = x;
+		buttons[id].y = y;
+		buttons[id].w = w;
+		buttons[id].h = h;
+	}
+
+	int hit(float x, float y) {
+		for (int i = 0; i < TB_COUNT; i++) {
+			if (buttons[i].contains(x, y)) return i;
+		}
+		if (garden_size > 0.0 && x >= garden_x && x <= garden_x + garden_size && y >= garden_y && y <= garden_y + garden_size) return TT_GARDEN;
+		return TT_NONE;
+	}
+
+	TouchPoint@ find_point(uint64 id) {
+		for (uint i = 0; i < points.length(); i++) {
+			if (points[i].id == id) return points[i];
+		}
+		return null;
+	}
+
+	void finger_down(uint64 id, float x, float y, uint64 now) {
+		seen = true;
+		last_touch_ms = now;
+		TouchPoint p;
+		p.id = id;
+		p.x = x;
+		p.y = y;
+		p.start_x = x;
+		p.start_y = y;
+		p.down_ms = now;
+		p.target = hit(x, y);
+		points.insert_last(p);
+		if (p.target >= 0) pressed[p.target] = true;
+		else if (p.target == TT_GARDEN) {
+			garden_pressed = true;
+			garden_press_x = x;
+			garden_press_y = y;
+		}
+	}
+
+	void finger_move(uint64 id, float x, float y, uint64 now) {
+		last_touch_ms = now;
+		TouchPoint@ p = find_point(id);
+		if (@p == null) return;
+		p.x = x;
+		p.y = y;
+		// A thumb can slide around the arrow pad without lifting.
+		if (p.target >= TB_UP && p.target <= TB_RIGHT) {
+			int now_on = hit(x, y);
+			if (now_on >= TB_UP && now_on <= TB_RIGHT && now_on != p.target) {
+				p.target = now_on;
+				pressed[now_on] = true;
+			}
+		}
+	}
+
+	void finger_up(uint64 id, float x, float y, uint64 now) {
+		last_touch_ms = now;
+		for (uint i = 0; i < points.length(); i++) {
+			TouchPoint@ p = points[i];
+			if (p.id != id) continue;
+			float dx = x - p.start_x;
+			float dy = y - p.start_y;
+			// A short touch that hardly moved is a tap (used by the menus).
+			if (dx * dx + dy * dy < 900.0 && now - p.down_ms < 700) {
+				tap_ready = true;
+				tap_x = p.start_x;
+				tap_y = p.start_y;
+			}
+			points.remove_at(i);
+			return;
+		}
+	}
+
+	// True once per press of this button.
+	bool take_pressed(int b) {
+		if (b < 0 || b >= TB_COUNT || !pressed[b]) return false;
+		pressed[b] = false;
+		return true;
+	}
+
+	bool held(int b) {
+		for (uint i = 0; i < points.length(); i++) {
+			if (points[i].target == b) return true;
+		}
+		return false;
+	}
+
+	// Which way a finger on the arrow pad is walking, or -1.
+	int held_dir() {
+		for (int i = int(points.length()) - 1; i >= 0; i--) {
+			int t = points[i].target;
+			if (t == TB_UP) return DIR_UP;
+			if (t == TB_DOWN) return DIR_DOWN;
+			if (t == TB_LEFT) return DIR_LEFT;
+			if (t == TB_RIGHT) return DIR_RIGHT;
+		}
+		return -1;
+	}
+
+	// The arrow pad button that was just pressed, as a direction, or -1.
+	int take_pressed_dir() {
+		if (take_pressed(TB_UP)) return DIR_UP;
+		if (take_pressed(TB_DOWN)) return DIR_DOWN;
+		if (take_pressed(TB_LEFT)) return DIR_LEFT;
+		if (take_pressed(TB_RIGHT)) return DIR_RIGHT;
+		return -1;
+	}
+
+	// Where a finger is resting in the garden, if one is.
+	bool garden_finger(float &out x, float &out y) {
+		x = 0.0;
+		y = 0.0;
+		for (uint i = 0; i < points.length(); i++) {
+			if (points[i].target == TT_GARDEN) {
+				x = points[i].x;
+				y = points[i].y;
+				return true;
+			}
+		}
+		return false;
+	}
+
+	bool take_garden_press(float &out x, float &out y) {
+		x = garden_press_x;
+		y = garden_press_y;
+		if (!garden_pressed) return false;
+		garden_pressed = false;
+		return true;
+	}
+
+	bool take_tap(float &out x, float &out y) {
+		x = tap_x;
+		y = tap_y;
+		if (!tap_ready) return false;
+		tap_ready = false;
+		return true;
+	}
+
+	// Forgets presses and taps that have not been used yet.
+	void clear_presses() {
+		for (int i = 0; i < TB_COUNT; i++) pressed[i] = false;
+		garden_pressed = false;
+		tap_ready = false;
+	}
+
+	// Recently touched: a mouse click now is the screen's own copy of the touch.
+	bool touched_recently(uint64 now) {
+		return last_touch_ms > 0 && now >= last_touch_ms && now - last_touch_ms < 400;
+	}
+}
+
+TouchScreen g_touchscreen;

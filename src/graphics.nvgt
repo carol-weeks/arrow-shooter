@@ -11,6 +11,8 @@ float g_wheel_accum = 0.0;
 
 void gfx_on_mouse_down(int button, int clicks) {
 	if (button < 1 || button > 5) return;
+	// A touch screen can send its own mouse click for each tap: ignore it.
+	if (g_touchscreen.touched_recently(ticks())) return;
 	g_click_latch[button] = true;
 	g_click_x[button] = MOUSE_ABSOLUTE_X;
 	g_click_y[button] = MOUSE_ABSOLUTE_Y;
@@ -18,6 +20,24 @@ void gfx_on_mouse_down(int button, int clicks) {
 
 void gfx_on_mouse_wheel(float x, float y) {
 	g_wheel_accum += y;
+}
+
+// Fingers on a laptop or desktop touch screen. x and y arrive from 0 to 1
+// across the window.
+void gfx_on_finger_down(uint64 device, const touch_finger& finger) {
+	if (g_touchscreen.mode != TOUCH_MODE_BUTTONS) return;
+	g_touchscreen.finger_down(finger.id, finger.x * float(g_view.width), finger.y * float(g_view.height), ticks());
+	g_view.disengage(); // the mouse is not the one aiming now
+}
+
+void gfx_on_finger_move(uint64 device, const touch_finger& finger, float rx, float ry) {
+	if (g_touchscreen.mode != TOUCH_MODE_BUTTONS) return;
+	g_touchscreen.finger_move(finger.id, finger.x * float(g_view.width), finger.y * float(g_view.height), ticks());
+}
+
+void gfx_on_finger_up(uint64 device, const touch_finger& finger) {
+	if (g_touchscreen.mode != TOUCH_MODE_BUTTONS) return;
+	g_touchscreen.finger_up(finger.id, finger.x * float(g_view.width), finger.y * float(g_view.height), ticks());
 }
 
 // The garden is 21 by 21 steps. In the game, y goes up; on screen, down.
@@ -61,6 +81,13 @@ class GameView {
 		if (!system_is_mobile) {
 			on_mouse_button_down += gfx_on_mouse_down;
 			on_mouse_wheel += gfx_on_mouse_wheel;
+			// Touch screens on computers: read the fingers ourselves, and ask
+			// the system not to turn each tap into a mouse click as well.
+			sdl_set_hint("SDL_TOUCH_MOUSE_EVENTS", "0");
+			on_touch_finger_down += gfx_on_finger_down;
+			on_touch_finger_move += gfx_on_finger_move;
+			on_touch_finger_up += gfx_on_finger_up;
+			on_touch_finger_cancel += gfx_on_finger_up;
 		}
 		settle.restart();
 		if (@font_normal != null) @win.font = font_normal;
@@ -73,7 +100,7 @@ class GameView {
 	}
 
 	// Reads the window size and works out where the garden goes.
-	void layout() {
+	void layout(bool driving = false) {
 		if (@win == null) return;
 		int w = 0;
 		int h = 0;
@@ -81,12 +108,15 @@ class GameView {
 		if (w > 0) width = w;
 		if (h > 0) height = h;
 		float avail_w = float(width) - 20.0;
+		// Room beside the garden for the on-screen touch buttons.
+		if (g_touchscreen.active()) avail_w = float(width) - 2.0 * 195.0;
 		float avail_h = float(height - GFX_HUD_HEIGHT - GFX_FOOTER_HEIGHT) - 10.0;
 		float side = (avail_w < avail_h) ? avail_w : avail_h;
 		if (side < 105.0) side = 105.0;
 		cell = side / 21.0;
 		origin_x = (float(width) - cell * 21.0) / 2.0;
 		origin_y = float(GFX_HUD_HEIGHT) + 5.0;
+		if (g_touchscreen.active()) g_touchscreen.layout(width, height, origin_x, origin_y, cell * 21.0, driving, GFX_FOOTER_HEIGHT);
 	}
 
 	float sx(float gx) {
@@ -217,7 +247,7 @@ class GameView {
 
 	void draw_world(GameWorld@ world, GameSettings@ settings) {
 		if (!ready) return;
-		layout();
+		layout(world.vehicle != VEHICLE_NONE);
 		win.clear(18, 32, 20);
 		draw_garden();
 		draw_pickups(world);
@@ -242,7 +272,33 @@ class GameView {
 			}
 		}
 		if (!system_is_mobile && settings.mouse_aim && mouse_in_garden()) draw_crosshair();
+		if (g_touchscreen.active()) draw_touch_buttons(world);
 		win.present();
+	}
+
+	void draw_touch_button(TouchButton@ b, bool held, uint r, uint g, uint bl, bool small = false) {
+		if (!b.visible) return;
+		win.draw_rect(b.x, b.y, b.w, b.h, 15, 15, 20, true);
+		if (held) win.draw_rect(b.x + 2.0, b.y + 2.0, b.w - 4.0, b.h - 4.0, 255, 255, 255, true);
+		else win.draw_rect(b.x + 2.0, b.y + 2.0, b.w - 4.0, b.h - 4.0, r, g, bl, true);
+		text_centered(b.label, b.x + b.w / 2.0, b.y + b.h / 2.0 - (small ? 8.0 : 10.0), 20, 20, 20, small ? font_small : font_normal);
+	}
+
+	void draw_touch_buttons(GameWorld@ world) {
+		for (int i = TB_UP; i <= TB_RIGHT; i++) draw_touch_button(g_touchscreen.buttons[i], g_touchscreen.held(i), 200, 210, 200, true);
+		draw_touch_button(g_touchscreen.buttons[TB_SHOOT], g_touchscreen.held(TB_SHOOT), 235, 210, 150);
+		draw_touch_button(g_touchscreen.buttons[TB_BOMB], g_touchscreen.held(TB_BOMB), 245, 150, 70);
+		draw_touch_button(g_touchscreen.buttons[TB_RELOAD], g_touchscreen.held(TB_RELOAD), 130, 170, 255);
+		draw_touch_button(g_touchscreen.buttons[TB_HELI], g_touchscreen.held(TB_HELI), 175, 150, 255);
+		draw_touch_button(g_touchscreen.buttons[TB_VEHICLE], g_touchscreen.held(TB_VEHICLE), 230, 90, 90);
+		draw_touch_button(g_touchscreen.buttons[TB_PAUSE], g_touchscreen.held(TB_PAUSE), 180, 180, 180);
+		// Where a finger in the garden is aiming.
+		float fx = 0.0;
+		float fy = 0.0;
+		if (g_touchscreen.garden_finger(fx, fy)) {
+			circle(fx, fy, 22.0, 255, 255, 255, false);
+			circle(fx, fy, 23.0, 20, 20, 20, false);
+		}
 	}
 
 	void draw_garden() {
@@ -616,6 +672,8 @@ class GameView {
 	void draw_footer() {
 		string help = system_is_mobile
 			? "Swipe to walk. Double tap to shoot. Back to pause."
+			: g_touchscreen.active()
+			? "Touch: arrow pad walks. Tap or hold the garden to aim and shoot. Buttons on the right."
 			: "Arrows/WASD walk.  Mouse aims.  Click/Enter shoot.  Right click/B bomb.  R reload.  E helicopter.  V exit vehicle.  Esc pause.";
 		// Too wide for a small window: show the most important part.
 		while (text_width(help, font_small) > width - 20 && help.length() > 20) {
@@ -661,7 +719,8 @@ class GameView {
 		@last_menu = m;
 		float row_h = 34.0;
 		float top = 100.0;
-		int visible = int((float(height) - top - 90.0) / row_h);
+		float bottom_room = g_touchscreen.active() ? 156.0 : 90.0;
+		int visible = int((float(height) - top - bottom_room) / row_h);
 		if (visible < 3) visible = 3;
 		int first = 0;
 		if (count > visible) {
@@ -693,15 +752,58 @@ class GameView {
 		if (focused >= 0 && focused < count) {
 			string full = m.get_item_text(focused);
 			if (int(full.length()) > int((box_w - 24.0) / 10.0)) {
-				float fy = float(height) - 84.0;
+				float fy = float(height) - (g_touchscreen.active() ? 146.0 : 84.0);
 				win.draw_rect(10.0, fy - 6.0, float(width) - 20.0, 80.0, 15, 25, 20, true);
 				if (@font_normal != null) win.draw_text_wrapped(full, 20.0, fy, width - 40, 240, 240, 200);
 			}
 		}
-		if (!system_is_mobile) {
+		// Touch screen: Up, Down and Back buttons along the bottom.
+		bool touch_menu = g_touchscreen.active();
+		TouchButton mb_up;
+		TouchButton mb_down;
+		TouchButton mb_back;
+		if (touch_menu) {
+			float bw = 130.0;
+			float by = float(height) - 62.0;
+			mb_up.label = "Up";
+			mb_down.label = "Down";
+			mb_back.label = "Back";
+			mb_up.x = float(width) / 2.0 - bw * 1.5 - 10.0; mb_up.y = by; mb_up.w = bw; mb_up.h = 52.0;
+			mb_down.x = float(width) / 2.0 - bw / 2.0; mb_down.y = by; mb_down.w = bw; mb_down.h = 52.0;
+			mb_back.x = float(width) / 2.0 + bw / 2.0 + 10.0; mb_back.y = by; mb_back.w = bw; mb_back.h = 52.0;
+			draw_touch_button(mb_up, false, 200, 210, 200);
+			draw_touch_button(mb_down, false, 200, 210, 200);
+			draw_touch_button(mb_back, false, 230, 160, 120);
+		} else if (!system_is_mobile) {
 			text("Mouse: point and click to choose. Right click: go back.", 10.0, float(height - 22), 160, 180, 160, font_small);
 		}
 		win.present();
+
+		if (touch_menu) {
+			float tx = 0.0;
+			float ty = 0.0;
+			if (g_touchscreen.take_tap(tx, ty)) {
+				if (mb_back.contains(tx, ty)) {
+					right_click = true;
+					return -1;
+				}
+				if (mb_up.contains(tx, ty) || mb_down.contains(tx, ty)) {
+					int to = focused + (mb_up.contains(tx, ty) ? -1 : 1);
+					if (to < 0) to = count - 1;
+					if (to >= count) to = 0;
+					m.set_focused_item(to, true);
+					last_menu_focus = to;
+					return -1;
+				}
+				for (int i = first; i < count && i < first + visible; i++) {
+					float y = top + float(i - first) * row_h;
+					if (tx >= box_x && tx <= box_x + box_w && ty >= y && ty < y + row_h - 4.0) {
+						last_menu_focus = i;
+						return i;
+					}
+				}
+			}
+		}
 
 		if (system_is_mobile) return -1;
 		// Pointing at an item focuses it (and the screen reader says it).

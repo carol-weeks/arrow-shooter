@@ -207,7 +207,9 @@ void touch_release_simulated_keys() {
 void touch_monitor() {
 	if (!g_touch_ready) return;
 	if (g_touch.current_finger_count > 0) g_last_input_ms = ticks();
-	g_touch.monitor();
+	// On a computer, phone-style gestures run only if chosen in Settings;
+	// otherwise the touch screen uses on-screen buttons (src/touch_screen.nvgt).
+	if (system_is_mobile || g_touchscreen.mode == TOUCH_MODE_GESTURES) g_touch.monitor();
 	if (g_touch.current_finger_count > 0 || key_down(KEY_UP) || key_down(KEY_DOWN) || key_down(KEY_LEFT) || key_down(KEY_RIGHT) || key_down(KEY_RETURN) || key_down(KEY_NUMPAD_ENTER) || key_down(KEY_ESCAPE) || key_down(KEY_AC_BACK)) {
 		g_last_input_ms = ticks();
 	}

@@ -206,6 +206,7 @@ void show_how_to_play_menu() {
 	m.add_item("W, A, S, D: Walk up, left, down and right, like the arrow keys.");
 	m.add_item("Vehicles: a Ride-on Mower or a Go-Kart is parked in the garden every third wave, and sometimes in between. You hear its engine idling where it stands. Walk onto it to drive. Driving is faster, and bugs that touch you get hit by the vehicle instead of biting you. Bugs that survive the hit dent its armor. You can still shoot and throw bombs. Press V to get out. It also stops when its fuel runs out (the engine sounds lower in the last 5 seconds) or its armor is gone.");
 	m.add_item("E: Launch an arrow helicopter. It circles you, and you hear its rotor go around you. For 15 seconds it shoots arrows at the nearest bug by itself, then flies home. You start with 1 (2 on Easy) and can carry 3. Helicopter Crates add one, and every Swarm Queen drops one. Up to two can fly at once. Its arrows do not use your quiver.");
+	m.add_item("Touch screen on a laptop or desktop computer: once you touch the screen, buttons appear beside the garden. The arrow pad on the left walks. Tap the garden to aim and shoot there, or hold your finger on it to keep shooting as you move it. The buttons on the right shoot, throw a bomb, reload, launch a helicopter, get out of a vehicle, and pause. In menus, tap an item to choose it, or use the Up, Down and Back buttons. In Settings, Touch Screen can also be Phone gestures, the same swipes and taps as on Android, or Off.");
 	m.add_item("Ride-on Mower: squashes most bugs it runs over, 3 damage per hit, 4 armor, 25 seconds of fuel. Go-Kart: very fast, bumps bugs away for 1 damage, 2 armor, 20 seconds of fuel.");
 	m.add_item("Mouse, for sighted players: point in the garden to aim your bow any way you like. Left click shoots, hold it to keep shooting. Right click throws an arrow bomb. Middle click reloads. W A S D walk while the bow keeps aiming at the pointer. Arrow keys turn the bow straight again. Menus can be clicked too, and right click goes back. Turn mouse aiming off in Settings.");
 	m.add_item("B, F, or Control plus Enter: Launch an arrow bomb that explodes in a big radius, blasting nearby bugs.");
@@ -260,6 +261,8 @@ void show_settings_menu(GameSettings@ settings, AudioManager@ audio, bool in_gam
 	int i_amb = m.add_item("Garden Background Ambience: " + (settings.ambience ? "On" : "Off"), "ambience");
 	int i_mouse = -1;
 	if (!system_is_mobile) i_mouse = m.add_item("Mouse Aiming and Shooting: " + (settings.mouse_aim ? "On" : "Off"), "mouse_aim");
+	int i_touch = -1;
+	if (!system_is_mobile) i_touch = m.add_item("Touch Screen: " + touch_mode_name(settings.touch_mode), "touch_mode");
 	int i_vol = m.add_item("Master Volume: " + format_volume_label(settings.master_volume), "volume");
 	int i_tts = m.add_item("Speech and Screen Reader Settings", "tts");
 	int i_phone = -1;
@@ -304,6 +307,13 @@ void show_settings_menu(GameSettings@ settings, AudioManager@ audio, bool in_gam
 			settings.save();
 			string lbl = "Mouse Aiming and Shooting: " + (settings.mouse_aim ? "On" : "Off");
 			m.set_item_text(i_mouse, lbl);
+			say(lbl, true);
+		} else if (id == "touch_mode") {
+			settings.touch_mode = (settings.touch_mode + 1) % 3;
+			g_touchscreen.mode = settings.touch_mode;
+			settings.save();
+			string lbl = "Touch Screen: " + touch_mode_name(settings.touch_mode);
+			m.set_item_text(i_touch, lbl);
 			say(lbl, true);
 		} else if (id == "volume") {
 			settings.master_volume -= 3;

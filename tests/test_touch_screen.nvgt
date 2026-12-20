@@ -1,0 +1,103 @@
+// Tests for touch screens on laptops and desktop computers (src/touch_screen.nvgt).
+// Run: nvgt tests/test_touch_screen.nvgt
+
+#include "../src/game_logic.nvgt"
+#include "../src/touch_screen.nvgt"
+
+int g_passed = 0;
+int g_failed = 0;
+
+void check(bool cond, string label) {
+	if (cond) g_passed++;
+	else {
+		g_failed++;
+		println("FAIL: " + label);
+	}
+}
+
+float mid_x(TouchScreen@ t, int b) { return t.buttons[b].x + t.buttons[b].w / 2.0; }
+float mid_y(TouchScreen@ t, int b) { return t.buttons[b].y + t.buttons[b].h / 2.0; }
+
+void main() {
+	TouchScreen t;
+	check(!t.active(), "No buttons before the screen is touched");
+	// A 960 by 760 window with the garden 620 wide in the middle.
+	t.layout(960, 760, 170.0, 79.0, 620.0, false, 30);
+	check(!t.buttons[TB_VEHICLE].visible, "Get out button hidden when not driving");
+	for (int i = 0; i < TB_COUNT; i++) {
+		if (!t.buttons[i].visible) continue;
+		TouchButton@ b = t.buttons[i];
+		bool outside = (b.x + b.w <= 170.0) || (b.x >= 790.0);
+		check(outside, "Button " + b.label + " is beside the garden, not on it");
+		check(b.y + b.h <= 730.0, "Button " + b.label + " is above the help line");
+	}
+
+	// Pressing the arrow pad.
+	t.finger_down(1, mid_x(t, TB_UP), mid_y(t, TB_UP), 1000);
+	check(t.active(), "Buttons appear after the first touch");
+	check(t.take_pressed_dir() == DIR_UP, "Up button walks up");
+	check(t.take_pressed_dir() == -1, "A press is used once");
+	check(t.held_dir() == DIR_UP, "Holding Up keeps walking up");
+	// Sliding the thumb to Right without lifting.
+	t.finger_move(1, mid_x(t, TB_RIGHT), mid_y(t, TB_RIGHT), 1100);
+	check(t.held_dir() == DIR_RIGHT, "Sliding to Right walks right");
+	check(t.take_pressed_dir() == DIR_RIGHT, "Sliding onto Right counts as a press");
+
+	// A second finger holds Shoot at the same time.
+	t.finger_down(2, mid_x(t, TB_SHOOT), mid_y(t, TB_SHOOT), 1200);
+	check(t.take_pressed(TB_SHOOT), "Shoot pressed");
+	check(t.held(TB_SHOOT), "Shoot held");
+	check(t.held_dir() == DIR_RIGHT, "Still walking while shooting");
+	t.finger_up(2, mid_x(t, TB_SHOOT), mid_y(t, TB_SHOOT), 1500);
+	check(!t.held(TB_SHOOT), "Shoot let go");
+	t.finger_up(1, mid_x(t, TB_RIGHT), mid_y(t, TB_RIGHT), 1600);
+	check(t.held_dir() == -1, "Not walking after lifting");
+	t.clear_presses();
+
+	// Touching the garden aims and shoots there; holding keeps aiming.
+	t.finger_down(3, 400.0, 300.0, 2000);
+	float x = 0.0;
+	float y = 0.0;
+	check(t.take_garden_press(x, y) && x == 400.0 && y == 300.0, "Touching the garden is a garden press");
+	t.finger_move(3, 450.0, 320.0, 2100);
+	check(t.garden_finger(x, y) && x == 450.0, "Garden finger follows the finger");
+	t.finger_up(3, 450.0, 320.0, 2200);
+	check(!t.garden_finger(x, y), "No garden finger after lifting");
+
+	// Taps, for menus: short and still.
+	t.clear_presses();
+	t.finger_down(4, 500.0, 150.0, 3000);
+	t.finger_up(4, 503.0, 152.0, 3150);
+	check(t.take_tap(x, y) && x == 500.0, "A short touch is a tap");
+	check(!t.take_tap(x, y), "A tap is used once");
+	t.finger_down(5, 500.0, 150.0, 4000);
+	t.finger_up(5, 600.0, 150.0, 4100);
+	check(!t.take_tap(x, y), "A long slide is not a tap");
+	t.finger_down(6, 500.0, 150.0, 5000);
+	t.finger_up(6, 500.0, 150.0, 6000);
+	check(!t.take_tap(x, y), "A long hold is not a tap");
+
+	// The other buttons, and Get out while driving.
+	t.layout(960, 760, 170.0, 79.0, 620.0, true, 30);
+	check(t.buttons[TB_VEHICLE].visible, "Get out button shown while driving");
+	int[] others = {TB_BOMB, TB_RELOAD, TB_HELI, TB_VEHICLE, TB_PAUSE};
+	for (uint i = 0; i < others.length(); i++) {
+		int b = others[i];
+		t.finger_down(10 + i, mid_x(t, b), mid_y(t, b), 7000);
+		check(t.take_pressed(b), t.buttons[b].label + " button presses");
+		t.finger_up(10 + i, mid_x(t, b), mid_y(t, b), 7050);
+	}
+	check(t.hit(5.0, 5.0) == TT_NONE, "Touching the top corner does nothing");
+
+	// The screen's own copy of a tap as a mouse click is recognised.
+	check(t.touched_recently(7300), "Mouse click right after a touch is ignored");
+	check(!t.touched_recently(9000), "Mouse click long after a touch counts");
+
+	// Other modes: no buttons.
+	t.mode = TOUCH_MODE_GESTURES;
+	check(!t.active(), "Phone gestures mode shows no buttons");
+	check(touch_mode_name(TOUCH_MODE_OFF) == "Off", "Mode names");
+
+	println("Touch Screen Tests: " + g_passed + " passed, " + g_failed + " failed.");
+	if (g_failed > 0) exit(1);
+}

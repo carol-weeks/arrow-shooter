@@ -400,6 +400,7 @@ class GameSettings {
 	bool speak_direction = false;
 	bool ambience = true;
 	bool mouse_aim = true;
+	int touch_mode = 0; // computers with touch screens: 0 buttons, 1 phone gestures, 2 off
 	int master_volume = 0; // dB from -30 to 0
 
 	string config_path() {
@@ -424,6 +425,7 @@ class GameSettings {
 			else if (k == "speak_direction") speak_direction = (v == "1" || v == "true");
 			else if (k == "ambience") ambience = (v == "1" || v == "true");
 			else if (k == "mouse_aim") mouse_aim = (v == "1" || v == "true");
+			else if (k == "touch_mode") touch_mode = as_clampi(parse_int(v), 0, 2);
 			else if (k == "master_volume") master_volume = as_clampi(parse_int(v), -30, 0);
 		}
 	}
@@ -435,6 +437,7 @@ class GameSettings {
 		content += "speak_direction=" + (speak_direction ? "1" : "0") + "\n";
 		content += "ambience=" + (ambience ? "1" : "0") + "\n";
 		content += "mouse_aim=" + (mouse_aim ? "1" : "0") + "\n";
+		content += "touch_mode=" + touch_mode + "\n";
 		content += "master_volume=" + master_volume + "\n";
 		return file_put_contents(config_path(), content);
 	}

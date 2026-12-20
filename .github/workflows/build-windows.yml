@@ -23,7 +23,9 @@ jobs:
 
       - name: Run Logic Tests
         shell: pwsh
-        run: nvgt tests/test_game_logic.nvgt
+        run: |
+          nvgt tests/test_game_logic.nvgt
+          nvgt tests/test_touch_screen.nvgt
 
       - name: Compile Windows Bundle
         shell: pwsh

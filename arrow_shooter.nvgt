@@ -10,6 +10,7 @@
 #include "src/audio_manager.nvgt"
 #include "src/ui_menus.nvgt"
 #include "src/touch_controls.nvgt"
+#include "src/touch_screen.nvgt"
 #include "src/graphics.nvgt"
 
 void drain_keys() {
@@ -34,6 +35,7 @@ void drain_keys() {
 	key_pressed(KEY_E);
 	key_pressed(KEY_V);
 	g_view.clear_clicks();
+	g_touchscreen.clear_presses();
 }
 
 void speak_health_status(GameWorld@ world) {
@@ -118,8 +120,9 @@ string run_game(int difficulty, GameSettings@ settings, HighScores@ scores, Audi
 			exit();
 		}
 
-		// Pause menu (Escape, the Android Back button, or three-finger swipe down)
-		if (back_pressed()) {
+		// Pause menu (Escape, the Android Back button, three-finger swipe down,
+		// or the Pause button on a computer's touch screen)
+		if (back_pressed() || g_touchscreen.take_pressed(TB_PAUSE)) {
 			string res = handle_pause_overlay(world, settings, scores, audio);
 			if (res != "resume") return res;
 			frame_timer.restart();
@@ -144,7 +147,7 @@ string run_game(int difficulty, GameSettings@ settings, HighScores@ scores, Audi
 				}
 				float px = 0.0;
 				float py = 0.0;
-				if (key_pressed(KEY_P) || g_view.take_click(1, px, py)) {
+				if (key_pressed(KEY_P) || g_view.take_click(1, px, py) || g_touchscreen.take_tap(px, py)) {
 					g_view.paused_text = "";
 					drain_keys();
 					audio.resume_world(settings);
@@ -216,6 +219,28 @@ string run_game(int difficulty, GameSettings@ settings, HighScores@ scores, Audi
 			if (g_view.take_click(2, cx, cy)) world.start_reload();
 		} else {
 			g_view.clear_clicks();
+		}
+
+		// Touch screen on a computer: tap or hold the garden to aim and shoot
+		// there, and the buttons beside the garden.
+		if (g_touchscreen.active()) {
+			float tx = 0.0;
+			float ty = 0.0;
+			if (g_touchscreen.take_garden_press(tx, ty)) {
+				world.set_aim_toward(g_view.gx(tx), g_view.gy(ty));
+				world.shoot_arrow(false);
+			} else if (g_touchscreen.garden_finger(tx, ty)) {
+				world.set_aim_toward(g_view.gx(tx), g_view.gy(ty));
+				world.shoot_arrow(true);
+			}
+			if (g_touchscreen.take_pressed(TB_SHOOT)) world.shoot_arrow(false);
+			else if (g_touchscreen.held(TB_SHOOT)) world.shoot_arrow(true);
+			if (g_touchscreen.take_pressed(TB_BOMB)) world.shoot_bomb();
+			if (g_touchscreen.take_pressed(TB_RELOAD)) {
+				if (!world.start_reload()) say(world.reload_timer > 0.0 ? "Already reloading" : "Quiver is full", true);
+			}
+			if (g_touchscreen.take_pressed(TB_HELI)) world.launch_heli();
+			if (g_touchscreen.take_pressed(TB_VEHICLE)) world.leave_vehicle(0);
 		}
 
 		// Launch Arrow Bombs with B, F, or Ctrl+Enter; shoot high-power triple arrows at double time with Enter
@@ -324,6 +349,9 @@ int pressed_walk_dir(bool &out wasd) {
 	if (key_pressed(KEY_S)) return DIR_DOWN;
 	if (key_pressed(KEY_A)) return DIR_LEFT;
 	if (key_pressed(KEY_D)) return DIR_RIGHT;
+	// The arrow pad on a computer's touch screen walks like W A S D.
+	int td = g_touchscreen.take_pressed_dir();
+	if (td != -1) return td;
 	wasd = false;
 	return -1;
 }
@@ -339,6 +367,8 @@ int held_walk_dir(bool &out wasd) {
 	if (key_down(KEY_S)) return DIR_DOWN;
 	if (key_down(KEY_A)) return DIR_LEFT;
 	if (key_down(KEY_D)) return DIR_RIGHT;
+	int hd = g_touchscreen.held_dir();
+	if (hd != -1) return hd;
 	wasd = false;
 	return -1;
 }
@@ -348,6 +378,7 @@ void main() {
 
 	GameSettings settings;
 	settings.load();
+	g_touchscreen.mode = settings.touch_mode;
 	HighScores scores;
 	scores.load();
 	AudioManager audio;

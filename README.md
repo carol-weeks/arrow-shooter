@@ -4,6 +4,7 @@
 
 ## Features
 
+- Version 1.9.0: touch screens on laptops and desktops. Once you touch the screen, an arrow pad (walk) and buttons (Shoot, Bomb, Reload, Heli, Get out, Pause) appear beside the garden; tap or hold the garden to aim and shoot there; tap menu items. Settings, Touch Screen, can switch to phone-style gestures or off.
 - Version 1.8.0: arrow helicopters. Press E to launch one; it circles you and shoots the nearest bug by itself for 15 seconds, then flies home. Start with 1 (2 on Easy), carry up to 3, two can fly at once; Helicopter Crates and Swarm Queens give more.
 - Version 1.7.0: vehicles. A Ride-on Mower (squashes bugs, 4 armor) or a Go-Kart (very fast, bumps bugs away, 2 armor) parks in the garden every third wave. Walk onto it to drive; bugs hit the vehicle instead of you; V gets out; fuel and armor run out.
 - Version 1.6.0: pictures of the garden, bugs, arrows and menus; mouse aiming and shooting for sighted players; reloadable arrows (R); harder waves with faster, tougher bugs and dashing wasps. The score key moved from S to G, and R now reloads (radar is Space).
@@ -51,6 +52,7 @@ Requires **NVGT 0.90** (`https://nvgt.dev`).
 ```bash
 # Run automated logic tests
 nvgt tests/test_game_logic.nvgt
+nvgt tests/test_touch_screen.nvgt
 
 # Compile the Windows, Linux and Android versions
 nvgt -c -pwindows arrow_shooter.nvgt

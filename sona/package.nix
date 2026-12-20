@@ -10,7 +10,7 @@
 , libpulseaudio, alsa-lib, pipewire, speechd-minimal, udev, libdecor }:
 
 let
-  version = "1.8.0";
+  version = "1.9.0";
   libs = [ dbus.lib libarchive.lib libx11 libxext libxcursor libxi libxrandr
     libxfixes libxscrnsaver libxrender libxinerama libxkbcommon wayland libGL
     libpulseaudio alsa-lib pipewire speechd-minimal udev.out libdecor ];
@@ -19,7 +19,7 @@ in stdenv.mkDerivation {
   inherit version;
   src = if bundle != null then bundle else fetchurl {
     url = "https://github.com/sona-groop/arrow-shooter/releases/download/v${version}/ArrowShooter-Linux.tar.gz";
-    hash = "sha256-HyPwywDHeYmKF5P6MM2ah1pdG+vJkawfhddn9CMfyZw=";
+    hash = "sha256-U2NAHtaSmLufmGr/pvouojb4llbBt/JAxvlhMa1PBGQ=";
   };
   sourceRoot = ".";
   nativeBuildInputs = [ makeWrapper ];
