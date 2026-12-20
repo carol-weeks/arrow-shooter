@@ -31,6 +31,8 @@ void drain_keys() {
 	key_pressed(KEY_B);
 	key_pressed(KEY_F);
 	key_pressed(KEY_R);
+	key_pressed(KEY_E);
+	key_pressed(KEY_V);
 	g_view.clear_clicks();
 }
 
@@ -39,6 +41,7 @@ void speak_health_status(GameWorld@ world) {
 		? "Practice mode, infinite health, infinite arrow bombs"
 		: ("Health " + world.hp + " of " + world.max_hp + ", " + world.arrow_bombs + " arrow bombs");
 	msg += ", " + world.describe_quiver();
+	msg += ", " + world.describe_helis();
 	if (world.vehicle != VEHICLE_NONE) msg += ". " + world.describe_vehicle();
 	if (world.rapid_timer > 0.0) {
 		msg += ", Rapid quiver " + as_round_int(world.rapid_timer) + " seconds";
@@ -228,6 +231,9 @@ string run_game(int difficulty, GameSettings@ settings, HighScores@ scores, Audi
 				world.shoot_arrow(true);
 			}
 		}
+
+		// Launch an arrow helicopter that fights for you.
+		if (key_pressed(KEY_E)) world.launch_heli();
 
 		// Get out of a vehicle.
 		if (key_pressed(KEY_V)) {

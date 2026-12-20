@@ -729,6 +729,61 @@ void test_vehicles() {
 	assert_true(v.vehicle_parked(), "Wave 3 parks a vehicle");
 }
 
+void test_arrow_helicopters() {
+	GameWorld w;
+	w.reset(DIFF_NORMAL);
+	w.allow_random_drops = false;
+	w.bugs_remaining_to_spawn = 0;
+	w.spawn_timer = 999.0;
+	assert_eq_int(w.helis_left, 1, "Normal starts with 1 arrow helicopter");
+	GameWorld e;
+	e.reset(DIFF_EASY);
+	assert_eq_int(e.helis_left, 2, "Easy starts with 2 arrow helicopters");
+
+	// Launch: it circles the player and shoots the nearest bug by itself.
+	w.take_events();
+	assert_true(w.launch_heli(), "E launches a helicopter");
+	assert_eq_int(w.helis_left, 0, "One helicopter used");
+	assert_true(has_event(w.take_events(), EVT_HELI_LAUNCH), "Launch is announced");
+	assert_eq_int(w.count_active_helis(), 1, "One helicopter flying");
+	Bug@ wasp = w.spawn_bug_at(BUG_WASP, 3.0, 17.0);
+	wasp.speed = 0.0;
+	int quiver_before = w.quiver;
+	for (int i = 0; i < 60; i++) w.update(0.05);
+	assert_true(!wasp.alive, "Helicopter shoots down a wasp by itself");
+	assert_eq_int(w.heli_kills, 1, "The kill is counted for the helicopter");
+	assert_eq_int(w.quiver, quiver_before, "Helicopter arrows do not use your quiver");
+	Helicopter@ h = w.helis[0];
+	float d = sqrt((h.x - w.player_x) * (h.x - w.player_x) + (h.y - w.player_y) * (h.y - w.player_y));
+	assert_near(d, 2.5, 0.1, "Helicopter circles 2.5 steps from you");
+
+	// No helicopters left.
+	w.take_events();
+	assert_true(!w.launch_heli(), "Cannot launch with none left");
+	assert_true(has_event(w.take_events(), EVT_HELI_EMPTY), "Empty launch is announced");
+
+	// Its time runs out and it flies home.
+	for (int i = 0; i < 30; i++) w.update(0.5);
+	assert_eq_int(w.count_active_helis(), 0, "Helicopter leaves after its time");
+
+	// Crate adds one, up to the most you can carry.
+	w.spawn_pickup_at(PICKUP_HELI, w.player_x + 1.0, w.player_y);
+	w.move_player(DIR_RIGHT);
+	assert_eq_int(w.helis_left, 1, "Helicopter Crate adds a helicopter");
+	assert_true(w.describe_full_status().find("1 arrow helicopter") >= 0, "Status says how many helicopters");
+
+	// At most two fly at once.
+	GameWorld t;
+	t.reset(DIFF_PRACTICE);
+	t.bugs_remaining_to_spawn = 0;
+	assert_true(t.launch_heli(), "Practice: first helicopter");
+	assert_true(t.launch_heli(), "Practice: second helicopter");
+	assert_true(!t.launch_heli(), "No third helicopter at once");
+	assert_eq_int(t.count_active_helis(), 2, "Two helicopters flying");
+	t.update(0.05);
+	assert_true(as_absf(t.helis[0].angle - t.helis[1].angle) > 3.0, "They fly on opposite sides");
+}
+
 void main() {
 	test_spawn_and_walls();
 	test_movement_and_turn_in_place();
@@ -748,6 +803,7 @@ void main() {
 	test_mouse_aim();
 	test_harder_waves();
 	test_vehicles();
+	test_arrow_helicopters();
 
 	println("Arrow Shooter Logic Tests: " + g_passed + " passed, " + g_failed + " failed.");
 	if (g_failed > 0) exit(1);

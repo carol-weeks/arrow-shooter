@@ -148,6 +148,17 @@ class AudioManager {
 			} else if (evt.type == EVT_VEHICLE_DAMAGE) {
 				pool.play_stationary_extended("sounds/player_hurt.wav", false, 0.0, 0.0, -4.0, 70.0);
 				say(evt.text, true);
+			} else if (evt.type == EVT_HELI_LAUNCH) {
+				pool.play_stationary_extended("sounds/heli_launch.wav", false, 0.0, 0.0, 0.0, 100.0);
+				say(evt.text, true);
+			} else if (evt.type == EVT_HELI_SHOOT) {
+				pool.play_extended_2d("sounds/heli_shoot.wav", world.player_x, world.player_y, evt.x, evt.y, 0.0, 0, 0, 0, 0, false, 0.0, 0.0, -5.0, float(random(95, 105)));
+			} else if (evt.type == EVT_HELI_LEAVE) {
+				pool.play_extended_2d("sounds/heli_leave.wav", world.player_x, world.player_y, evt.x, evt.y, 0.0, 0, 0, 0, 0, false, 0.0, 0.0, 0.0, 100.0);
+				if (!world.game_over) say(evt.text, false);
+			} else if (evt.type == EVT_HELI_EMPTY) {
+				pool.play_stationary_extended("sounds/bomb_empty.wav", false, 0.0, 0.0, 0.0, 120.0);
+				say(evt.text, true);
 			} else if (evt.type == EVT_ARROW_WALL) {
 				pool.play_extended_2d("sounds/arrow_wall.wav", world.player_x, world.player_y, evt.x, evt.y, 0.0, 0, 0, 0, 0, false, 0.0, 0.0, -3.0, 100.0);
 			} else if (evt.type == EVT_BUG_SPAWN) {
@@ -270,6 +281,20 @@ class AudioManager {
 					pool.items[p.sound_slot].x = p.x;
 					pool.items[p.sound_slot].y = p.y;
 				}
+			}
+		}
+
+		// Each arrow helicopter's rotor, so you hear it circle around you.
+		for (uint i = 0; i < world.helis.length(); i++) {
+			Helicopter@ h = world.helis[i];
+			if (h.alive && h.sound_slot < 0) {
+				h.sound_slot = pool.play_extended_2d("sounds/heli_loop.wav", world.player_x, world.player_y, h.x, h.y, 0.0, 0, 0, 0, 0, true, 0.0, 0.0, -6.0, (i % 2 == 0) ? 100.0 : 112.0);
+			} else if (!h.alive && h.sound_slot >= 0) {
+				pool.destroy_sound(h.sound_slot);
+				h.sound_slot = -1;
+			} else if (h.alive && h.sound_slot >= 0 && pool.verify_slot(h.sound_slot)) {
+				pool.items[h.sound_slot].x = h.x;
+				pool.items[h.sound_slot].y = h.y;
 			}
 		}
 

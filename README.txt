@@ -1,4 +1,4 @@
-Arrow Shooter v1.7.0
+Arrow Shooter v1.8.0
 Accessible Directional Bug-Shooting Audio Game, with pictures and mouse play
 for Windows (NVDA), Linux and Sona (Linda), and Android (TalkBack)
 Built with NVGT (NonVisual Gaming Toolkit)
@@ -10,6 +10,12 @@ speakers to hear where each bug is buzzing, skittering, or crawling around you.
 Use your arrow keys to walk and aim, press Enter for rapid double-time triple
 arrows, or press B to blast swarms with an arrow bomb! Watch your quiver: press
 R to reload.
+
+WHAT'S NEW IN 1.8.0
+-------------------
+- Arrow helicopters: press E to launch one. It circles you and shoots arrows
+  at the nearest bug by itself for 15 seconds, then flies home. See ARROW
+  HELICOPTERS.
 
 WHAT'S NEW IN 1.7.0
 -------------------
@@ -49,6 +55,7 @@ CONTROLS
 - W / A / S / D: Walk up, left, down and right, like the arrow keys.
 - R: Reload your quiver. It also reloads by itself when empty.
 - V: Get out of the vehicle you are driving.
+- E: Launch an arrow helicopter that fights for you for 15 seconds.
 - Space: Radar ping. Plays a sonar ping at the nearest bug, speaks where
   it is, and how many bugs are in the garden.
 - C: Speak your current coordinates and which way your bow points.
@@ -61,6 +68,17 @@ CONTROLS
 - Minus / Equals (or Page Down / Page Up): Lower or raise master volume.
 - P or Escape: Pause the game or open the pause menu.
 - Alt + F4: Exit the game.
+
+ARROW HELICOPTERS
+-----------------
+- Press E to launch one. You hear its rotor start, then circle around you.
+- For 15 seconds it shoots arrows at the nearest bug by itself, with its own
+  quick twang, then you hear it fly home. It blinks on screen in its last 3
+  seconds. Its arrows do not use your quiver.
+- You start with 1 (2 on Easy, unlimited in Practice) and can carry 3.
+  Helicopter Crates add one, and every Swarm Queen drops a crate.
+- Up to two can fly at once, on opposite sides of you.
+- H and Read Full Status say how many you have and how long each one has left.
 
 VEHICLES
 --------
@@ -127,6 +145,8 @@ TOUCH SCREEN AND ANDROID
   - Swipe left then right in one motion (double tap and hold first): hear health, arrow bombs, and active power-ups or boosts.
   - Swipe right then left in one motion (double tap and hold first): hear score, wave, and bugs left.
   - Tap and hold with one finger (or double tap and hold): radar ping.
+  - Swipe diagonally up and to the left (double tap and hold first): launch an
+    arrow helicopter.
 - With TalkBack off or paused:
   - Swipe up, down, left or right with one finger: walk and aim that way. In menus, swipe up, down, left or right to move through choices.
   - Double tap with one finger: shoot a double-time burst of three rapid triple-arrow volleys. In menus, double tap to choose.
@@ -138,6 +158,7 @@ TOUCH SCREEN AND ANDROID
   - Tap once with three fingers: your position and which way you face.
   - Swipe up with three fingers: launch an arrow bomb.
   - Tap and hold with three fingers: get out of a vehicle.
+  - Tap three times with one finger: launch an arrow helicopter.
   - Swipe left or right with three fingers: reload. (With TalkBack on, an
     empty quiver reloads by itself.)
   - Swipe down with three fingers, or the Back button: pause, or go back in a menu.

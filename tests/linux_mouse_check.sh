@@ -4,7 +4,8 @@
 # sound server and a stand-in for Linda. Nothing reaches your screen, mouse,
 # speakers or the screen reader you are using.
 # It clicks "Play Game, Normal" with the mouse, aims and shoots with the
-# mouse, reloads with R, and saves pictures in tests/shots/.
+# mouse, reloads with R, launches an arrow helicopter with E, and saves
+# pictures in tests/shots/.
 # Run: nix-shell -p 'python3.withPackages(p:[p.pygobject3])' dbus xvfb pulseaudio xdotool speechd imagemagick --run tests/linux_mouse_check.sh
 # It tests result/bin/arrow-shooter, so run nix-build first.
 set -u
@@ -49,9 +50,12 @@ xdotool keydown d; sleep 0.6; xdotool keyup d
 xdotool click 3; sleep 0.3
 import -window root "$SHOTS/5-bomb.png"
 xdotool key c; sleep 1
+xdotool key e; sleep 2.5
+import -window root "$SHOTS/6-helicopter.png"
+xdotool key h; sleep 1
 sleep 1; kill $G $FL $SPD 2>/dev/null; sleep 1; kill -9 $G 2>/dev/null; kill $XVFB $PA 2>/dev/null
 fail=0
-for want in "Play Game, Normal" "Wave 1" "33 of 36 arrows\|30 of 36 arrows\|27 of 36 arrows" "Health" "36 of 36 arrows" "facing Up and right"; do
+for want in "Play Game, Normal" "Wave 1" "33 of 36 arrows\|30 of 36 arrows\|27 of 36 arrows" "Health" "36 of 36 arrows" "facing Up and right" "Arrow helicopter launched" "one flying for"; do
   grep -q "SAY: .*\($want\)" "$LOG" && echo "ok: $want" || { echo "MISSING: $want"; fail=1; }
 done
 [ $fail = 0 ] && echo "Mouse check passed. Pictures are in tests/shots." || { echo "Mouse check failed. Heard:"; cat "$LOG"; }

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Synthesize all 48 WAV sound effects for Arrow Shooter (48 kHz, 24-bit PCM, stereo).
+"""Synthesize all 52 WAV sound effects for Arrow Shooter (48 kHz, 24-bit PCM, stereo).
 
 Every file is written as 24-bit, 48,000 Hz stereo WAV. Sounds made in mono
 (the ones placed around the player) get the same signal on both sides, so
@@ -829,6 +829,68 @@ def gen_vehicle_break() -> List[float]:
     return fade_edges(out, 2.0, 60.0)
 
 
+def _rotor(t: float, rate: float, noise: float) -> float:
+    """One sample of a helicopter rotor: thumping blades plus a motor whine."""
+    chop = max(0.0, math.sin(TWO_PI * rate * t)) ** 6
+    whine = 0.12 * math.sin(TWO_PI * (rate * 40.0) * t)
+    return chop * (0.6 * math.sin(TWO_PI * 86.0 * t) + noise * 0.7) + whine
+
+
+def gen_heli_loop() -> List[float]:
+    """Small arrow helicopter: rotor chop at 16 per second (mono 0.5s seamless loop)."""
+    # Made 25 ms long and crossfaded back to 0.5 s: 8 whole chops, no click.
+    n = int(SAMPLE_RATE * 0.525)
+    rng = random.Random(31)
+    noise = lowpass_inplace([rng.uniform(-1.0, 1.0) for _ in range(n)], 0.25)
+    out = [_rotor(i / SAMPLE_RATE, 16.0, noise[i]) * 0.6 for i in range(n)]
+    return make_seamless_loop(out, fade_ms=25.0)
+
+
+def gen_heli_launch() -> List[float]:
+    """Rotor spins up from slow to full speed (mono ~1.0s)."""
+    n = int(SAMPLE_RATE * 1.0)
+    rng = random.Random(32)
+    noise = lowpass_inplace([rng.uniform(-1.0, 1.0) for _ in range(n)], 0.25)
+    out: List[float] = []
+    phase = 0.0
+    for i in range(n):
+        t = i / SAMPLE_RATE
+        rate = 4.0 + 12.0 * min(1.0, t / 0.8)
+        phase += rate / SAMPLE_RATE
+        chop = max(0.0, math.sin(TWO_PI * phase)) ** 6
+        whine = 0.12 * math.sin(TWO_PI * (rate * 40.0) * t)
+        out.append((chop * (0.6 * math.sin(TWO_PI * 85.0 * t) + noise[i] * 0.7) + whine) * 0.6 * min(1.0, t * 5.0))
+    return fade_edges(out, 2.0, 40.0)
+
+
+def gen_heli_leave() -> List[float]:
+    """Rotor fades away and slows: the helicopter flies home (mono ~1.2s)."""
+    n = int(SAMPLE_RATE * 1.2)
+    rng = random.Random(33)
+    noise = lowpass_inplace([rng.uniform(-1.0, 1.0) for _ in range(n)], 0.25)
+    out: List[float] = []
+    phase = 0.0
+    for i in range(n):
+        t = i / SAMPLE_RATE
+        rate = 16.0 - 6.0 * (t / 1.2)
+        phase += rate / SAMPLE_RATE
+        chop = max(0.0, math.sin(TWO_PI * phase)) ** 6
+        env = (1.0 - t / 1.2) ** 2
+        out.append((chop * (0.6 * math.sin(TWO_PI * 85.0 * t) + noise[i] * 0.7) + 0.1 * math.sin(TWO_PI * rate * 40.0 * t)) * env * 0.6)
+    return fade_edges(out, 2.0, 40.0)
+
+
+def gen_heli_shoot() -> List[float]:
+    """The helicopter's small crossbow: a quick high twang (mono ~0.09s)."""
+    n = int(SAMPLE_RATE * 0.09)
+    out: List[float] = []
+    for i in range(n):
+        t = i / SAMPLE_RATE
+        f = 900.0 - 2500.0 * t
+        out.append((math.sin(TWO_PI * f * t) * 0.5 + math.sin(TWO_PI * f * 2.0 * t) * 0.15) * math.exp(-t * 45.0) * 0.6)
+    return fade_edges(out, 1.0, 10.0)
+
+
 def main() -> None:
     out_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "sounds")
     os.makedirs(out_dir, exist_ok=True)
@@ -881,6 +943,10 @@ def main() -> None:
         ("vehicle_start.wav", lambda: write_wav_mono(os.path.join(out_dir, "vehicle_start.wav"), gen_vehicle_start())),
         ("vehicle_bump.wav", lambda: write_wav_mono(os.path.join(out_dir, "vehicle_bump.wav"), gen_vehicle_bump())),
         ("vehicle_break.wav", lambda: write_wav_mono(os.path.join(out_dir, "vehicle_break.wav"), gen_vehicle_break())),
+        ("heli_loop.wav", lambda: write_wav_mono(os.path.join(out_dir, "heli_loop.wav"), gen_heli_loop())),
+        ("heli_launch.wav", lambda: write_wav_mono(os.path.join(out_dir, "heli_launch.wav"), gen_heli_launch())),
+        ("heli_leave.wav", lambda: write_wav_mono(os.path.join(out_dir, "heli_leave.wav"), gen_heli_leave())),
+        ("heli_shoot.wav", lambda: write_wav_mono(os.path.join(out_dir, "heli_shoot.wav"), gen_heli_shoot())),
         ("menu_close.wav", lambda: write_wav_stereo(os.path.join(out_dir, "menu_close.wav"), *gen_chord_fanfare([(0.0, 587.33), (0.06, 440.0)], 0.22, 13.0))),
     ]
 

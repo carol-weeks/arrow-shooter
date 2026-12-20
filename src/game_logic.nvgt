@@ -27,6 +27,7 @@ const int PICKUP_BOMB = 4;
 const int PICKUP_BOOST = 5;
 const int PICKUP_MOWER = 6; // vehicles park in the garden like items
 const int PICKUP_KART = 7;
+const int PICKUP_HELI = 8; // adds an arrow helicopter
 
 const int VEHICLE_NONE = 0;
 const int VEHICLE_MOWER = 1;
@@ -58,6 +59,15 @@ const int EVT_VEHICLE_ENTER = 23;
 const int EVT_VEHICLE_EXIT = 24;   // int_val: 0 got out, 1 out of fuel, 2 broke down
 const int EVT_VEHICLE_RAM = 25;    // int_val: 1 squashed, 0 bumped
 const int EVT_VEHICLE_DAMAGE = 26;
+const int EVT_HELI_LAUNCH = 27;
+const int EVT_HELI_SHOOT = 28;
+const int EVT_HELI_LEAVE = 29;
+const int EVT_HELI_EMPTY = 30;
+
+// Arrow helicopters: how long one fights for you, and how often it shoots.
+const float HELI_TIME = 15.0;
+const float HELI_FIRE_DELAY = 0.55;
+const float HELI_RANGE = 10.0;
 
 // Short picture effects for sighted players (splats, blasts, flashes).
 const int FX_SPLAT = 0;
@@ -139,6 +149,7 @@ string pickup_type_name(int t) {
 	if (t == PICKUP_BOOST) return "Power Boost";
 	if (t == PICKUP_MOWER) return "Ride-on Mower";
 	if (t == PICKUP_KART) return "Go-Kart";
+	if (t == PICKUP_HELI) return "Helicopter Crate";
 	return "Power-up";
 }
 
@@ -266,6 +277,7 @@ class ArrowProjectile {
 	bool is_bomb;
 	float blast_radius;
 	bool has_fly_sound;
+	bool from_heli; // shot by an arrow helicopter
 	bool alive;
 	int[] hit_ids;
 
@@ -283,6 +295,7 @@ class ArrowProjectile {
 		is_bomb = false;
 		blast_radius = 4.5;
 		has_fly_sound = true;
+		from_heli = false;
 		alive = true;
 	}
 
@@ -307,6 +320,34 @@ class Pickup {
 		x = 0.0;
 		y = 0.0;
 		life_timer = 25.0;
+		alive = true;
+	}
+}
+
+// A little helper helicopter that circles the player and shoots arrows
+// at the nearest bug by itself until its time is up.
+class Helicopter {
+	int id;
+	int sound_slot;
+	float x;
+	float y;
+	float angle;      // where it is on its circle around the player
+	float timer;      // seconds of fighting left
+	float fire_timer;
+	float aim_x;      // which way it last shot (pictures)
+	float aim_y;
+	bool alive;
+
+	Helicopter() {
+		id = 0;
+		sound_slot = -1;
+		x = 0.0;
+		y = 0.0;
+		angle = 0.0;
+		timer = HELI_TIME;
+		fire_timer = 0.5;
+		aim_x = 0.0;
+		aim_y = 1.0;
 		alive = true;
 	}
 }
@@ -536,6 +577,11 @@ class GameWorld {
 	Pickup@[] pickups;
 	GameEvent@[] events;
 	VisualEffect@[] effects;
+	Helicopter@[] helis;
+	int helis_left;   // helicopters you can still launch
+	int max_helis;
+	int helis_launched;
+	int heli_kills;
 
 	GameWorld() {
 		allow_random_drops = true;
@@ -606,6 +652,12 @@ class GameWorld {
 		pickups.resize(0);
 		events.resize(0);
 		effects.resize(0);
+		helis.resize(0);
+		helis_left = (diff == DIFF_EASY) ? 2 : 1;
+		if (diff == DIFF_PRACTICE) helis_left = 99;
+		max_helis = (diff == DIFF_PRACTICE) ? 99 : 3;
+		helis_launched = 0;
+		heli_kills = 0;
 
 		start_next_wave();
 	}
@@ -695,6 +747,116 @@ class GameWorld {
 		int d = (vehicle == VEHICLE_MOWER) ? 3 : 1;
 		if (boost_timer > 0.0) d *= 2;
 		return d;
+	}
+
+	// ---- Arrow helicopters ----
+
+	int count_active_helis() {
+		int c = 0;
+		for (uint i = 0; i < helis.length(); i++) if (helis[i].alive) c++;
+		return c;
+	}
+
+	// Launches a helicopter that fights for HELI_TIME seconds. Up to two fly
+	// at once.
+	bool launch_heli() {
+		if (game_over) return false;
+		if (difficulty != DIFF_PRACTICE && helis_left <= 0) {
+			emit(EVT_HELI_EMPTY, player_x, player_y, 0, "No arrow helicopters left");
+			return false;
+		}
+		if (count_active_helis() >= 2) {
+			emit(EVT_HELI_EMPTY, player_x, player_y, 1, "Two helicopters are already flying");
+			return false;
+		}
+		if (difficulty != DIFF_PRACTICE) helis_left--;
+		Helicopter h;
+		h.id = next_entity_id++;
+		// The second one flies on the other side of the circle.
+		h.angle = (count_active_helis() == 1) ? 3.14159 : 0.0;
+		for (uint i = 0; i < helis.length(); i++) {
+			if (helis[i].alive) h.angle = helis[i].angle + 3.14159;
+		}
+		h.x = player_x;
+		h.y = player_y;
+		h.timer = HELI_TIME;
+		helis.insert_last(h);
+		helis_launched++;
+		emit(EVT_HELI_LAUNCH, player_x, player_y, helis_left, "Arrow helicopter launched, " + as_round_int(HELI_TIME) + " seconds");
+		return true;
+	}
+
+	Bug@ nearest_bug_to(float x, float y, float max_dist) {
+		Bug@ best = null;
+		float best_d2 = max_dist * max_dist;
+		for (uint i = 0; i < bugs.length(); i++) {
+			Bug@ b = bugs[i];
+			if (!b.alive) continue;
+			float dx = b.x - x;
+			float dy = b.y - y;
+			float d2 = dx * dx + dy * dy;
+			if (d2 <= best_d2) {
+				best_d2 = d2;
+				@best = b;
+			}
+		}
+		return best;
+	}
+
+	void update_helis(float dt) {
+		for (uint i = 0; i < helis.length(); i++) {
+			Helicopter@ h = helis[i];
+			if (!h.alive) continue;
+			h.timer -= dt;
+			if (h.timer <= 0.0) {
+				h.alive = false;
+				emit(EVT_HELI_LEAVE, h.x, h.y, h.id, "Arrow helicopter flew home");
+				continue;
+			}
+			// Circle the player 2.5 steps away, once every 4 seconds.
+			h.angle += dt * 1.57;
+			if (h.angle > 6.2832) h.angle -= 6.2832;
+			h.x = as_clampf(player_x + cos(h.angle) * 2.5, ARENA_MIN, ARENA_MAX);
+			h.y = as_clampf(player_y + sin(h.angle) * 2.5, ARENA_MIN, ARENA_MAX);
+			h.fire_timer -= dt;
+			if (h.fire_timer > 0.0) continue;
+			Bug@ target = nearest_bug_to(h.x, h.y, HELI_RANGE);
+			if (@target == null) {
+				h.fire_timer = 0.2;
+				continue;
+			}
+			h.fire_timer = (boost_timer > 0.0) ? HELI_FIRE_DELAY * 0.6 : HELI_FIRE_DELAY;
+			float dx = target.x - h.x;
+			float dy = target.y - h.y;
+			float len = sqrt(dx * dx + dy * dy);
+			if (len < 0.01) len = 0.01;
+			ArrowProjectile a;
+			a.id = next_entity_id++;
+			a.vx = dx / len;
+			a.vy = dy / len;
+			a.dir = dir_from_vector(a.vx, a.vy);
+			a.x = h.x;
+			a.y = h.y;
+			a.damage = (boost_timer > 0.0) ? 4 : 2;
+			a.speed = 55.0;
+			a.piercing = false;
+			a.is_bomb = false;
+			a.has_fly_sound = false; // its shot sound is enough
+			a.from_heli = true;
+			a.alive = true;
+			arrows.insert_last(a);
+			h.aim_x = a.vx;
+			h.aim_y = a.vy;
+			emit(EVT_HELI_SHOOT, h.x, h.y, h.id);
+		}
+	}
+
+	string describe_helis() {
+		string msg = (difficulty == DIFF_PRACTICE) ? "unlimited arrow helicopters" : (helis_left + (helis_left == 1 ? " arrow helicopter" : " arrow helicopters"));
+		for (uint i = 0; i < helis.length(); i++) {
+			if (helis[i].alive) msg += ", one flying for " + as_round_int(helis[i].timer) + " more seconds";
+		}
+		return msg;
 	}
 
 	bool vehicle_parked() {
@@ -1150,6 +1312,7 @@ class GameWorld {
 		if ((wave >= 2 || difficulty == DIFF_PRACTICE) && vehicle == VEHICLE_NONE && !vehicle_parked() && random(1, 100) <= 10) {
 			return (random(1, 2) == 1) ? PICKUP_MOWER : PICKUP_KART;
 		}
+		if (difficulty != DIFF_PRACTICE && helis_left < max_helis && random(1, 100) <= 9) return PICKUP_HELI;
 		int r = random(1, 100);
 		if (r <= 20) return PICKUP_HEALTH;
 		if (r <= 32) return PICKUP_MEGA_HEALTH;
@@ -1219,6 +1382,14 @@ class GameWorld {
 						score += 50;
 						emit(EVT_PICKUP_GET, p.x, p.y, p.type, "Arrow bombs full, plus 50 points");
 					}
+				} else if (p.type == PICKUP_HELI) {
+					if (difficulty != DIFF_PRACTICE && helis_left < max_helis) {
+						helis_left++;
+						emit(EVT_PICKUP_GET, p.x, p.y, p.type, "Arrow helicopter, now " + helis_left + ". Press E to launch");
+					} else {
+						score += 50;
+						emit(EVT_PICKUP_GET, p.x, p.y, p.type, "Helicopters full, plus 50 points");
+					}
 				} else if (p.type == PICKUP_BOOST) {
 					boost_timer = 15.0;
 					emit(EVT_PICKUP_GET, p.x, p.y, p.type, "Power boost for 15 seconds! Double damage, speed, and score");
@@ -1241,6 +1412,7 @@ class GameWorld {
 		if (b.type == BUG_BOSS) {
 			emit(EVT_BOSS_KILL, b.x, b.y, b.id, "Swarm Queen defeated! Plus " + gained + " points");
 			spawn_pickup_at(PICKUP_BOMB, b.x, b.y);
+			spawn_pickup_at(PICKUP_HELI, b.x, as_clampf(b.y + 1.0, ARENA_MIN, ARENA_MAX));
 			spawn_pickup_at(pick_random_pickup_type(), as_clampf(b.x + 1.0, ARENA_MIN, ARENA_MAX), b.y);
 		} else {
 			emit(EVT_BUG_KILL, b.x, b.y, b.id, bug_type_name(b.type) + " down");
@@ -1268,6 +1440,7 @@ class GameWorld {
 				arrows_hit++;
 				b.hp -= a.damage;
 				if (b.hp <= 0) {
+					if (a.from_heli) heli_kills++;
 					kill_bug(b);
 				} else {
 					b.hurt_flash = 0.2;
@@ -1302,7 +1475,7 @@ class GameWorld {
 						detonate_bomb(a);
 					} else {
 						a.alive = false;
-						emit(EVT_ARROW_WALL, as_clampf(a.x, ARENA_MIN, ARENA_MAX), as_clampf(a.y, ARENA_MIN, ARENA_MAX), a.id);
+						if (!a.from_heli) emit(EVT_ARROW_WALL, as_clampf(a.x, ARENA_MIN, ARENA_MAX), as_clampf(a.y, ARENA_MIN, ARENA_MAX), a.id);
 					}
 					break;
 				}
@@ -1473,6 +1646,7 @@ class GameWorld {
 			}
 		}
 
+		update_helis(dt);
 		update_arrows(dt);
 		update_bugs(dt);
 		if (game_over) return;
@@ -1629,6 +1803,7 @@ class GameWorld {
 			? "Practice mode, infinite health, infinite arrow bombs"
 			: ("Health " + hp + " of " + max_hp + ", " + arrow_bombs + " arrow bombs");
 		msg += ", " + describe_quiver();
+		msg += ", " + describe_helis();
 		if (vehicle != VEHICLE_NONE) msg += ". " + describe_vehicle();
 		if (rapid_timer > 0.0) msg += ", Rapid quiver " + as_round_int(rapid_timer) + " seconds";
 		if (piercing_timer > 0.0) msg += ", Piercing arrows " + as_round_int(piercing_timer) + " seconds";
@@ -1654,6 +1829,9 @@ class GameWorld {
 		}
 		for (int i = int(pickups.length()) - 1; i >= 0; i--) {
 			if (!pickups[i].alive && pickups[i].sound_slot < 0) pickups.remove_at(i);
+		}
+		for (int i = int(helis.length()) - 1; i >= 0; i--) {
+			if (!helis[i].alive && helis[i].sound_slot < 0) helis.remove_at(i);
 		}
 	}
 }

@@ -225,6 +225,7 @@ class GameView {
 		draw_bugs(world);
 		draw_arrows(world);
 		draw_player(world, settings);
+		draw_helis(world);
 		draw_hud(world);
 		draw_footer();
 		draw_banner(world);
@@ -272,6 +273,7 @@ class GameView {
 		else if (t == PICKUP_PIERCING) { r = 60; g = 220; b = 220; letter = "P"; }
 		else if (t == PICKUP_BOMB) { r = 240; g = 140; b = 40; letter = "B"; }
 		else if (t == PICKUP_BOOST) { r = 250; g = 220; b = 40; letter = "!"; }
+		else if (t == PICKUP_HELI) { r = 160; g = 130; b = 255; letter = "H"; }
 	}
 
 	// A vehicle seen from above, pointing along (fx, fy) on screen.
@@ -425,6 +427,43 @@ class GameView {
 		}
 	}
 
+	// Arrow helicopters seen from above, with spinning rotors.
+	void draw_helis(GameWorld@ world) {
+		for (uint i = 0; i < world.helis.length(); i++) {
+			Helicopter@ h = world.helis[i];
+			if (!h.alive) continue;
+			float cx = sx(h.x);
+			float cy = sy(h.y);
+			float ax = h.aim_x;
+			float ay = -h.aim_y;
+			float body = cell * 0.42;
+			// Shadow on the grass.
+			circle(cx + 4.0, cy + 6.0, body, 40, 80, 35);
+			// Tail boom away from where it shoots.
+			thick_line(cx, cy, cx - ax * cell * 0.8, cy - ay * cell * 0.8, 70, 80, 100, 3);
+			circle(cx - ax * cell * 0.8, cy - ay * cell * 0.8, cell * 0.1 + 1.0, 200, 60, 60);
+			circle(cx, cy, body + 2.0, 20, 20, 30);
+			// Blinks when it is about to fly home.
+			bool leaving = h.timer < 3.0 && int(world.game_time * 8.0) % 2 == 0;
+			if (leaving) circle(cx, cy, body, 230, 230, 255);
+			else circle(cx, cy, body, 90, 110, 160);
+			circle(cx + ax * body * 0.4, cy + ay * body * 0.4, body * 0.35, 170, 220, 255);
+			// Rotor: two blades turning fast.
+			float spin = world.game_time * 18.0 + float(i) * 0.7;
+			float r = cell * 0.85;
+			for (int bl = 0; bl < 2; bl++) {
+				float ang = spin + float(bl) * 1.5708;
+				win.draw_line(cx - cos(ang) * r, cy - sin(ang) * r, cx + cos(ang) * r, cy + sin(ang) * r, 235, 235, 235);
+			}
+			circle(cx, cy, 2.0, 30, 30, 30);
+			// Time left as a small bar under it.
+			float frac = h.timer / HELI_TIME;
+			if (frac < 0.0) frac = 0.0;
+			win.draw_rect(cx - cell * 0.5, cy + body + 6.0, cell, 4.0, 30, 30, 40, true);
+			win.draw_rect(cx - cell * 0.5, cy + body + 6.0, cell * frac, 4.0, 160, 130, 255, true);
+		}
+	}
+
 	void draw_effects(GameWorld@ world) {
 		for (uint i = 0; i < world.effects.length(); i++) {
 			VisualEffect@ e = world.effects[i];
@@ -561,6 +600,9 @@ class GameView {
 		string bombs = (world.difficulty == DIFF_PRACTICE) ? "Bombs: unlimited" : ("Bombs " + world.arrow_bombs);
 		text(bombs, x, y2 - 3.0, 255, 170, 80, font_small);
 		x += float(text_width(bombs, font_small)) + 20.0;
+		string helis = (world.difficulty == DIFF_PRACTICE) ? "Helis: unlimited" : ("Helis " + world.helis_left);
+		text(helis, x, y2 - 3.0, 190, 170, 255, font_small);
+		x += float(text_width(helis, font_small)) + 20.0;
 		string powers = "";
 		if (world.vehicle != VEHICLE_NONE) {
 			powers += vehicle_short_name(world.vehicle) + ": armor " + world.vehicle_armor + "/" + world.vehicle_max_armor + ", fuel " + as_round_int(world.vehicle_timer) + "s   ";
@@ -574,7 +616,13 @@ class GameView {
 	void draw_footer() {
 		string help = system_is_mobile
 			? "Swipe to walk. Double tap to shoot. Back to pause."
-			: "Arrows or W A S D: walk.  Mouse: aim.  Click or Enter: shoot.  Right click or B: bomb.  R: reload.  V: leave vehicle.  Esc: pause.";
+			: "Arrows/WASD walk.  Mouse aims.  Click/Enter shoot.  Right click/B bomb.  R reload.  E helicopter.  V exit vehicle.  Esc pause.";
+		// Too wide for a small window: show the most important part.
+		while (text_width(help, font_small) > width - 20 && help.length() > 20) {
+			int cut = help.rfind(".  ", help.length() - 3);
+			if (cut <= 0) break;
+			help = help.substr(0, cut + 1);
+		}
 		text(help, 10.0, float(height - GFX_FOOTER_HEIGHT + 6), 180, 190, 180, font_small);
 	}
 
