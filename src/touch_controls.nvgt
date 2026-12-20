@@ -19,6 +19,7 @@ string[] touch_gesture_help = {
 	"Swipe right then left in one motion (double tap and hold with TalkBack on): score, wave and bugs left.",
 	"When TalkBack is off or paused: swipe with one finger to walk, double tap with one finger to shoot a double-time burst, swipe up with three fingers for an arrow bomb, swipe with two fingers to turn in place, tap once with two fingers for score, double tap with two fingers for health and bombs, tap and hold with two fingers for nearest item, tap once with three fingers for your position, and swipe down with three fingers to pause.",
 	"Reloading: your quiver reloads by itself when it is empty. When TalkBack is off or paused, swipe left or right with three fingers to reload sooner.",
+	"Vehicles: walk onto a parked Ride-on Mower or Go-Kart to drive it. It gets out by itself when its fuel or armor runs out. When TalkBack is off or paused, tap and hold with three fingers to get out sooner.",
 	"Tap and hold with one finger: radar ping, says where the nearest bug is and how many bugs are left.",
 	"Double tap with three fingers, or F12 on a keyboard: on Android, choose where speech goes: automatic, always TalkBack, or always the phone's own voice.",
 	"Automatic speech moves between TalkBack and the phone's own voice within 1 second whenever you pause or resume TalkBack.",
@@ -101,6 +102,7 @@ void populate_touch_keymap(dictionary@ map, bool talkback_on) {
 	map.set("swipe_up3f", KEY_B);
 	map.set("swipe_left3f", KEY_R);
 	map.set("swipe_right3f", KEY_R);
+	map.set("long_press3f", KEY_V);
 	map.set("swipe_down3f", KEY_ESCAPE);
 	map.set("double_tap3f", KEY_F12);
 }

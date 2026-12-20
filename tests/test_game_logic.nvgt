@@ -637,6 +637,98 @@ void test_harder_waves() {
 	assert_true((y1 - wasp.y) > wasp.speed * 0.1 * 2.0, "Dashing wasp moves much faster");
 }
 
+void test_vehicles() {
+	GameWorld w;
+	w.reset(DIFF_NORMAL);
+	w.allow_random_drops = false;
+	w.bugs_remaining_to_spawn = 0;
+	w.spawn_timer = 999.0;
+	assert_true(pickup_type_name(PICKUP_MOWER) == "Ride-on Mower", "Mower has a name");
+	assert_true(is_vehicle_pickup(PICKUP_KART), "Kart is a vehicle");
+
+	// Walk onto a parked mower to climb in.
+	w.spawn_pickup_at(PICKUP_MOWER, 11.0, 10.0);
+	assert_true(w.describe_nearest_pickup().find("Ride-on Mower") == 0, "Q describes a parked mower");
+	w.take_events();
+	w.move_player(DIR_RIGHT);
+	assert_eq_int(w.vehicle, VEHICLE_MOWER, "Walking onto the mower climbs in");
+	assert_true(has_event(w.take_events(), EVT_VEHICLE_ENTER), "Climbing in is announced");
+	assert_eq_int(w.vehicle_armor, 4, "Mower has 4 armor");
+	assert_true(w.player_step_delay(false) < 0.175, "Driving the mower is faster than walking");
+	assert_true(w.describe_full_status().find("Driving the Ride-on Mower") >= 0, "Status says you are driving");
+
+	// A second vehicle stays parked while you drive.
+	w.spawn_pickup_at(PICKUP_KART, 12.0, 10.0);
+	w.move_player(DIR_RIGHT);
+	assert_eq_int(w.vehicle, VEHICLE_MOWER, "Still in the mower");
+	assert_true(w.vehicle_parked(), "The kart stays parked");
+	w.pickups.resize(0);
+
+	// The mower squashes a beetle it touches, and you take no bite.
+	Bug@ beetle = w.spawn_bug_at(BUG_BEETLE, w.player_x + 0.5, w.player_y);
+	beetle.speed = 0.0;
+	w.update(0.02);
+	assert_true(!beetle.alive, "Mower squashes a beetle");
+	assert_eq_int(w.hp, 5, "No health lost while driving");
+
+	// A tank beetle survives the hit, gets bumped away, and dents the armor.
+	w.invuln_timer = 0.0;
+	Bug@ tank = w.spawn_bug_at(BUG_TANK, w.player_x, w.player_y + 0.5);
+	tank.speed = 0.0;
+	tank.hp = 5;
+	w.update(0.02);
+	assert_true(tank.alive, "Tank beetle survives the mower");
+	assert_eq_int(tank.hp, 2, "Mower hit does 3 damage");
+	assert_true(tank.y - w.player_y > 2.0, "Tank beetle is bumped away");
+	assert_eq_int(w.vehicle_armor, 3, "Mower loses 1 armor");
+	assert_eq_int(w.hp, 5, "Health still full");
+	tank.alive = false;
+
+	// Running out of armor breaks the vehicle.
+	w.vehicle_armor = 1;
+	w.invuln_timer = 0.0;
+	Bug@ tank2 = w.spawn_bug_at(BUG_TANK, w.player_x + 0.5, w.player_y);
+	tank2.speed = 0.0;
+	tank2.hp = 9;
+	w.take_events();
+	w.update(0.02);
+	assert_eq_int(w.vehicle, VEHICLE_NONE, "Mower breaks down with no armor left");
+	GameEvent@[] ev = w.take_events();
+	bool broke = false;
+	for (uint i = 0; i < ev.length(); i++) if (ev[i].type == EVT_VEHICLE_EXIT && ev[i].int_val == 2) broke = true;
+	assert_true(broke, "Breaking down is announced");
+	assert_true(w.invuln_timer > 0.5, "Safe for a moment after climbing out");
+	tank2.alive = false;
+
+	// The kart: fast, light, runs out of fuel; V gets you out.
+	GameWorld k;
+	k.reset(DIFF_NORMAL);
+	k.allow_random_drops = false;
+	k.bugs_remaining_to_spawn = 0;
+	k.spawn_timer = 999.0;
+	k.spawn_pickup_at(PICKUP_KART, 10.0, 11.0);
+	k.move_player(DIR_UP);
+	assert_eq_int(k.vehicle, VEHICLE_KART, "Climbed into the kart");
+	assert_eq_int(k.vehicle_armor, 2, "Kart has 2 armor");
+	assert_true(k.player_step_delay(true) < 0.1, "Kart is very fast");
+	k.shoot_arrow();
+	assert_eq_int(k.quiver, 33, "You can shoot while driving");
+	assert_true(k.leave_vehicle(), "V gets you out");
+	assert_eq_int(k.vehicle, VEHICLE_NONE, "Out of the kart");
+	assert_true(!k.leave_vehicle(), "Nothing to get out of");
+	k.enter_vehicle(VEHICLE_KART, k.player_x, k.player_y);
+	for (int i = 0; i < 25; i++) k.update(1.0);
+	assert_eq_int(k.vehicle, VEHICLE_NONE, "Kart runs out of fuel");
+
+	// Every third wave parks a vehicle in the garden.
+	GameWorld v;
+	v.reset(DIFF_NORMAL);
+	v.wave = 2;
+	v.pickups.resize(0);
+	v.start_next_wave();
+	assert_true(v.vehicle_parked(), "Wave 3 parks a vehicle");
+}
+
 void main() {
 	test_spawn_and_walls();
 	test_movement_and_turn_in_place();
@@ -655,6 +747,7 @@ void main() {
 	test_quiver_and_reload();
 	test_mouse_aim();
 	test_harder_waves();
+	test_vehicles();
 
 	println("Arrow Shooter Logic Tests: " + g_passed + " passed, " + g_failed + " failed.");
 	if (g_failed > 0) exit(1);

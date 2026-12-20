@@ -17,8 +17,12 @@ class AudioManager {
 	float lock_timer;
 	float wall_speak_timer;
 	int last_step_dir;
+	int engine_slot;   // the engine of the vehicle you drive
+	int engine_kind;
 
 	AudioManager() {
+		engine_slot = -1;
+		engine_kind = 0;
 		pool.pan_step = 1.2;
 		pool.volume_step = 0.45;
 		pool.behind_pitch_decrease = 12.0;
@@ -63,6 +67,8 @@ class AudioManager {
 
 	void stop_all(bool stop_ambience = true) {
 		pool.destroy_all();
+		engine_slot = -1;
+		engine_kind = 0;
 		if (stop_ambience && ambience_sound.active) {
 			ambience_sound.close();
 		}
@@ -129,6 +135,19 @@ class AudioManager {
 				pool.play_stationary_extended("sounds/quiver_empty.wav", false, 0.0, 0.0, -2.0, 100.0);
 			} else if (evt.type == EVT_BUG_DASH) {
 				pool.play_extended_2d("sounds/bug_dash.wav", world.player_x, world.player_y, evt.x, evt.y, 0.0, 0, 0, 0, 0, false, 0.0, 0.0, 0.0, 100.0);
+			} else if (evt.type == EVT_VEHICLE_ENTER) {
+				pool.play_stationary_extended("sounds/vehicle_start.wav", false, 0.0, 0.0, 0.0, (evt.int_val == VEHICLE_KART) ? 125.0 : 100.0);
+				say(evt.text, true);
+			} else if (evt.type == EVT_VEHICLE_EXIT) {
+				if (evt.int_val == 2) pool.play_stationary_extended("sounds/vehicle_break.wav", false, 0.0, 0.0, 0.0, 100.0);
+				else pool.play_stationary_extended("sounds/vehicle_break.wav", false, 0.0, 0.0, -6.0, 130.0);
+				if (!world.game_over) say(evt.text, true);
+			} else if (evt.type == EVT_VEHICLE_RAM) {
+				if (evt.int_val == 0) pool.play_extended_2d("sounds/vehicle_bump.wav", world.player_x, world.player_y, evt.x, evt.y, 0.0, 0, 0, 0, 0, false, 0.0, 0.0, 0.0, 100.0);
+				else pool.play_extended_2d("sounds/vehicle_bump.wav", world.player_x, world.player_y, evt.x, evt.y, 0.0, 0, 0, 0, 0, false, 0.0, 0.0, -4.0, 140.0);
+			} else if (evt.type == EVT_VEHICLE_DAMAGE) {
+				pool.play_stationary_extended("sounds/player_hurt.wav", false, 0.0, 0.0, -4.0, 70.0);
+				say(evt.text, true);
 			} else if (evt.type == EVT_ARROW_WALL) {
 				pool.play_extended_2d("sounds/arrow_wall.wav", world.player_x, world.player_y, evt.x, evt.y, 0.0, 0, 0, 0, 0, false, 0.0, 0.0, -3.0, 100.0);
 			} else if (evt.type == EVT_BUG_SPAWN) {
@@ -147,7 +166,10 @@ class AudioManager {
 			} else if (evt.type == EVT_PICKUP_SPAWN) {
 				// Its own sound (not the aiming tick), and where it is.
 				pool.play_extended_2d("sounds/pickup_get.wav", world.player_x, world.player_y, evt.x, evt.y, 0.0, 0, 0, 0, 0, false, 0.0, 0.0, -4.0, 80.0);
-				if (!world.game_over) say(evt.text + " appeared, " + describe_offset(evt.x - world.player_x, evt.y - world.player_y) + ". Press Q to find it.", false);
+				bool is_vehicle = (evt.text == pickup_type_name(PICKUP_MOWER) || evt.text == pickup_type_name(PICKUP_KART));
+				string verb = is_vehicle ? " parked, " : " appeared, ";
+				string hint = is_vehicle ? ". Walk onto it to drive. Press Q to find it." : ". Press Q to find it.";
+				if (!world.game_over) say(evt.text + verb + describe_offset(evt.x - world.player_x, evt.y - world.player_y) + hint, false);
 			} else if (evt.type == EVT_PICKUP_GET) {
 				string ps = "sounds/pickup_get.wav";
 				float ppitch = 100.0;
@@ -220,7 +242,15 @@ class AudioManager {
 		// Sync looping pickup sparkles
 		for (uint i = 0; i < world.pickups.length(); i++) {
 			Pickup@ p = world.pickups[i];
-			if (p.alive && p.sound_slot < 0) {
+			if (p.alive && p.sound_slot < 0 && is_vehicle_pickup(p.type)) {
+				// A parked vehicle idles quietly where it stands.
+				p.sound_slot = pool.play_extended_2d(
+					(p.type == PICKUP_MOWER) ? "sounds/mower_engine.wav" : "sounds/kart_engine.wav",
+					world.player_x, world.player_y,
+					p.x, p.y,
+					0.0, 0, 0, 0, 0, true, 0.0, 0.0, -6.0, 75.0
+				);
+			} else if (p.alive && p.sound_slot < 0) {
 				float p_pitch = 106.0;
 				if (p.type == PICKUP_BOMB) p_pitch = 78.0;
 				else if (p.type == PICKUP_HEALTH) p_pitch = 100.0;
@@ -241,6 +271,22 @@ class AudioManager {
 					pool.items[p.sound_slot].y = p.y;
 				}
 			}
+		}
+
+		// The engine of the vehicle you drive runs with you, faster when you move.
+		if (world.vehicle != engine_kind) {
+			if (engine_slot >= 0) pool.destroy_sound(engine_slot);
+			engine_slot = -1;
+			engine_kind = world.vehicle;
+			if (engine_kind != VEHICLE_NONE) {
+				engine_slot = pool.play_stationary_extended((engine_kind == VEHICLE_MOWER) ? "sounds/mower_engine.wav" : "sounds/kart_engine.wav", true, 0.0, 0.0, -5.0, 100.0);
+			}
+		}
+		if (engine_slot >= 0 && pool.verify_slot(engine_slot) && @pool.items[engine_slot].handle != null) {
+			// Low fuel: the engine coughs (lower pitch) in its last 5 seconds.
+			float pitch = (world.vehicle_timer < 5.0) ? 85.0 : 100.0;
+			if (world.boost_timer > 0.0) pitch += 15.0;
+			pool.items[engine_slot].handle.pitch = pitch;
 		}
 
 		pool.update_listener_2d(world.player_x, world.player_y, 0.0);

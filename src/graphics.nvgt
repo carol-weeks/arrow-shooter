@@ -274,12 +274,45 @@ class GameView {
 		else if (t == PICKUP_BOOST) { r = 250; g = 220; b = 40; letter = "!"; }
 	}
 
+	// A vehicle seen from above, pointing along (fx, fy) on screen.
+	void draw_vehicle(int kind, float cx, float cy, float fx, float fy) {
+		float px = -fy; // sideways
+		float py = fx;
+		bool mower = (kind == VEHICLE_MOWER);
+		float len = cell * (mower ? 1.35 : 1.25);
+		float wid = cell * (mower ? 1.0 : 0.8);
+		// Wheels at the four corners.
+		for (int a = -1; a <= 1; a += 2) {
+			for (int b = -1; b <= 1; b += 2) {
+				float wx = cx + fx * len * 0.36 * float(a) + px * wid * 0.5 * float(b);
+				float wy = cy + fy * len * 0.36 * float(a) + py * wid * 0.5 * float(b);
+				circle(wx, wy, cell * 0.2, 25, 25, 25);
+			}
+		}
+		if (mower) {
+			// Grey cutting deck under the front, red body, black seat.
+			circle(cx + fx * len * 0.15, cy + fy * len * 0.15, wid * 0.5, 150, 150, 150);
+			thick_line(cx - fx * len * 0.45, cy - fy * len * 0.45, cx + fx * len * 0.3, cy + fy * len * 0.3, 205, 40, 40, int(wid * 0.8));
+			circle(cx - fx * len * 0.15, cy - fy * len * 0.15, wid * 0.22, 30, 30, 30);
+		} else {
+			// Green kart body, yellow front bumper, black steering wheel.
+			thick_line(cx - fx * len * 0.45, cy - fy * len * 0.45, cx + fx * len * 0.42, cy + fy * len * 0.42, 40, 175, 80, int(wid * 0.65));
+			thick_line(cx + fx * len * 0.48 - px * wid * 0.45, cy + fy * len * 0.48 - py * wid * 0.45, cx + fx * len * 0.48 + px * wid * 0.45, cy + fy * len * 0.48 + py * wid * 0.45, 250, 210, 40, 4);
+			circle(cx + fx * len * 0.12, cy + fy * len * 0.12, wid * 0.14, 20, 20, 20, false);
+		}
+	}
+
 	void draw_pickups(GameWorld@ world) {
 		for (uint i = 0; i < world.pickups.length(); i++) {
 			Pickup@ p = world.pickups[i];
 			if (!p.alive) continue;
 			// Blinks in its last 5 seconds.
 			if (p.life_timer < 5.0 && int(world.game_time * 6.0) % 2 == 0) continue;
+			if (is_vehicle_pickup(p.type)) {
+				draw_vehicle((p.type == PICKUP_MOWER) ? VEHICLE_MOWER : VEHICLE_KART, sx(p.x), sy(p.y), 1.0, 0.0);
+				text_centered((p.type == PICKUP_MOWER) ? "Mower" : "Kart", sx(p.x), sy(p.y) - cell * 1.2, 255, 255, 255, font_small);
+				continue;
+			}
 			uint r, g, b;
 			string letter;
 			pickup_color(p.type, r, g, b, letter);
@@ -430,6 +463,11 @@ class GameView {
 				circle(px, py, 2.0, 255, 255, 255);
 			}
 		}
+		if (world.vehicle != VEHICLE_NONE) {
+			// Driving: the vehicle points the way you last walked.
+			draw_vehicle(world.vehicle, cx, cy, dir_dx(world.move_dir), -dir_dy(world.move_dir));
+			rad = cell * 0.3;
+		}
 		bool blink = world.invuln_timer > 0.0 && int(world.game_time * 12.0) % 2 == 0;
 		circle(cx, cy, rad + 3.0, 15, 25, 60);
 		if (blink) circle(cx, cy, rad, 200, 220, 255);
@@ -524,6 +562,9 @@ class GameView {
 		text(bombs, x, y2 - 3.0, 255, 170, 80, font_small);
 		x += float(text_width(bombs, font_small)) + 20.0;
 		string powers = "";
+		if (world.vehicle != VEHICLE_NONE) {
+			powers += vehicle_short_name(world.vehicle) + ": armor " + world.vehicle_armor + "/" + world.vehicle_max_armor + ", fuel " + as_round_int(world.vehicle_timer) + "s   ";
+		}
 		if (world.rapid_timer > 0.0) powers += "Rapid " + as_round_int(world.rapid_timer) + "s   ";
 		if (world.piercing_timer > 0.0) powers += "Piercing " + as_round_int(world.piercing_timer) + "s   ";
 		if (world.boost_timer > 0.0) powers += "Boost " + as_round_int(world.boost_timer) + "s";
@@ -533,7 +574,7 @@ class GameView {
 	void draw_footer() {
 		string help = system_is_mobile
 			? "Swipe to walk. Double tap to shoot. Back to pause."
-			: "Arrows or W A S D: walk.  Mouse: aim.  Click or Enter: shoot.  Right click or B: bomb.  R: reload.  Esc: pause.";
+			: "Arrows or W A S D: walk.  Mouse: aim.  Click or Enter: shoot.  Right click or B: bomb.  R: reload.  V: leave vehicle.  Esc: pause.";
 		text(help, 10.0, float(height - GFX_FOOTER_HEIGHT + 6), 180, 190, 180, font_small);
 	}
 

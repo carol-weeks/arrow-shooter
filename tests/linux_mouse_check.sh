@@ -23,7 +23,7 @@ LOG=$T/spoken.txt; : > "$LOG"
 printf 'pcm.!default { type null }\n' > "$T/asound.conf"; export ALSA_CONFIG_PATH=$T/asound.conf
 pulseaudio -n --daemonize=no --exit-idle-time=-1 -L module-null-sink -L module-native-protocol-unix >/dev/null 2>&1 & PA=$!
 python3 "$HERE/tests/fake_linda.py" "$LOG" & FL=$!
-Xvfb :88 -screen 0 1280x1000x24 -nolisten tcp >/dev/null 2>&1 & X=$!
+Xvfb :88 -screen 0 1280x1000x24 -nolisten tcp >/dev/null 2>&1 & XVFB=$!
 sleep 2; speech-dispatcher -s -t 0 >/dev/null 2>&1 & SPD=$!; sleep 2
 export DISPLAY=:88
 "$GAME" >/dev/null 2>&1 & G=$!
@@ -49,7 +49,7 @@ xdotool keydown d; sleep 0.6; xdotool keyup d
 xdotool click 3; sleep 0.3
 import -window root "$SHOTS/5-bomb.png"
 xdotool key c; sleep 1
-sleep 1; kill $G $FL $SPD 2>/dev/null; sleep 1; kill -9 $G 2>/dev/null; kill $X $PA 2>/dev/null
+sleep 1; kill $G $FL $SPD 2>/dev/null; sleep 1; kill -9 $G 2>/dev/null; kill $XVFB $PA 2>/dev/null
 fail=0
 for want in "Play Game, Normal" "Wave 1" "33 of 36 arrows\|30 of 36 arrows\|27 of 36 arrows" "Health" "36 of 36 arrows" "facing Up and right"; do
   grep -q "SAY: .*\($want\)" "$LOG" && echo "ok: $want" || { echo "MISSING: $want"; fail=1; }

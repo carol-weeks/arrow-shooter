@@ -1,4 +1,4 @@
-Arrow Shooter v1.6.0
+Arrow Shooter v1.7.0
 Accessible Directional Bug-Shooting Audio Game, with pictures and mouse play
 for Windows (NVDA), Linux and Sona (Linda), and Android (TalkBack)
 Built with NVGT (NonVisual Gaming Toolkit)
@@ -10,6 +10,12 @@ speakers to hear where each bug is buzzing, skittering, or crawling around you.
 Use your arrow keys to walk and aim, press Enter for rapid double-time triple
 arrows, or press B to blast swarms with an arrow bomb! Watch your quiver: press
 R to reload.
+
+WHAT'S NEW IN 1.7.0
+-------------------
+- Vehicles: a Ride-on Mower or a Go-Kart is parked in the garden every third
+  wave, and sometimes in between. You hear its engine idling where it stands,
+  and the game says where it parked. Walk onto it to drive. See VEHICLES.
 
 WHAT'S NEW IN 1.6.0
 -------------------
@@ -42,6 +48,7 @@ CONTROLS
   blasting nearby bugs.
 - W / A / S / D: Walk up, left, down and right, like the arrow keys.
 - R: Reload your quiver. It also reloads by itself when empty.
+- V: Get out of the vehicle you are driving.
 - Space: Radar ping. Plays a sonar ping at the nearest bug, speaks where
   it is, and how many bugs are in the garden.
 - C: Speak your current coordinates and which way your bow points.
@@ -54,6 +61,22 @@ CONTROLS
 - Minus / Equals (or Page Down / Page Up): Lower or raise master volume.
 - P or Escape: Pause the game or open the pause menu.
 - Alt + F4: Exit the game.
+
+VEHICLES
+--------
+- Walk onto a parked vehicle to climb in. The engine starts and runs with you.
+- Driving is faster than walking. Bugs that touch you hit the vehicle instead
+  of biting you: the vehicle squashes them or bumps them away. A bug that
+  survives the hit dents the vehicle's armor.
+- You can still shoot, throw bombs and reload while driving.
+- Press V to get out. The vehicle also stops when its fuel runs out (the engine
+  sounds lower in its last 5 seconds) or when its armor is gone. You are safe
+  for a moment while you climb out.
+- Ride-on Mower: squashes most bugs, 3 damage per hit, 4 armor, 25 seconds of
+  fuel, a little faster than walking.
+- Go-Kart: very fast, bumps bugs away for 1 damage, 2 armor, 20 seconds of fuel.
+- H, C and Read Full Status say what you drive, its armor and its fuel.
+  Q finds a parked vehicle like any item.
 
 MOUSE (FOR SIGHTED PLAYERS)
 ---------------------------
@@ -114,6 +137,7 @@ TOUCH SCREEN AND ANDROID
   - Tap and hold with two fingers: where the nearest power-up is.
   - Tap once with three fingers: your position and which way you face.
   - Swipe up with three fingers: launch an arrow bomb.
+  - Tap and hold with three fingers: get out of a vehicle.
   - Swipe left or right with three fingers: reload. (With TalkBack on, an
     empty quiver reloads by itself.)
   - Swipe down with three fingers, or the Back button: pause, or go back in a menu.

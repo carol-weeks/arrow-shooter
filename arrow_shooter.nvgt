@@ -39,6 +39,7 @@ void speak_health_status(GameWorld@ world) {
 		? "Practice mode, infinite health, infinite arrow bombs"
 		: ("Health " + world.hp + " of " + world.max_hp + ", " + world.arrow_bombs + " arrow bombs");
 	msg += ", " + world.describe_quiver();
+	if (world.vehicle != VEHICLE_NONE) msg += ". " + world.describe_vehicle();
 	if (world.rapid_timer > 0.0) {
 		msg += ", Rapid quiver " + as_round_int(world.rapid_timer) + " seconds";
 	}
@@ -228,6 +229,11 @@ string run_game(int difficulty, GameSettings@ settings, HighScores@ scores, Audi
 			}
 		}
 
+		// Get out of a vehicle.
+		if (key_pressed(KEY_V)) {
+			if (!world.leave_vehicle(0)) say("You are not driving anything", true);
+		}
+
 		// Reload the quiver.
 		if (key_pressed(KEY_R)) {
 			if (!world.start_reload()) {
@@ -240,7 +246,9 @@ string run_game(int difficulty, GameSettings@ settings, HighScores@ scores, Audi
 			audio.play_radar(world);
 		}
 		if (key_pressed(KEY_C)) {
-			say("Position " + as_round_int(world.player_x) + ", " + as_round_int(world.player_y) + ", facing " + world.facing_name(), true);
+			string where = "Position " + as_round_int(world.player_x) + ", " + as_round_int(world.player_y) + ", facing " + world.facing_name();
+			if (world.vehicle != VEHICLE_NONE) where += ", driving the " + vehicle_name(world.vehicle);
+			say(where, true);
 		}
 		if (key_pressed(KEY_H)) {
 			speak_health_status(world);

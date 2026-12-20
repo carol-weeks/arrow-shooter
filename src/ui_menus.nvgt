@@ -97,6 +97,11 @@ void show_learn_sounds_menu() {
 		"Quiver full again",
 		"Empty bow, no arrows",
 		"Wasp about to dash at you",
+		"Ride-on Mower engine",
+		"Go-Kart engine",
+		"Vehicle starting up",
+		"Vehicle bumps a bug",
+		"Vehicle breaks down",
 		"Target aligned tick",
 		"Beetle skittering",
 		"Fly buzzing",
@@ -130,6 +135,11 @@ void show_learn_sounds_menu() {
 		"sounds/reload_done.wav",
 		"sounds/quiver_empty.wav",
 		"sounds/bug_dash.wav",
+		"sounds/mower_engine.wav",
+		"sounds/kart_engine.wav",
+		"sounds/vehicle_start.wav",
+		"sounds/vehicle_bump.wav",
+		"sounds/vehicle_break.wav",
 		"sounds/target_lock.wav",
 		"sounds/bug_beetle.wav",
 		"sounds/bug_fly.wav",
@@ -186,6 +196,8 @@ void show_how_to_play_menu() {
 	m.add_item("Enter: Shoot three high-speed, high-power arrows side by side at double time. Hold Enter down to fire even faster.");
 	m.add_item("Arrows and reloading: your quiver holds 36 arrows, 45 on Easy and 30 on Hard. Each shot uses 3. Press R to reload any time. An empty quiver reloads by itself, and you hear arrows rattle in. Reloading takes about a second; Rapid Quiver makes it twice as fast.");
 	m.add_item("W, A, S, D: Walk up, left, down and right, like the arrow keys.");
+	m.add_item("Vehicles: a Ride-on Mower or a Go-Kart is parked in the garden every third wave, and sometimes in between. You hear its engine idling where it stands. Walk onto it to drive. Driving is faster, and bugs that touch you get hit by the vehicle instead of biting you. Bugs that survive the hit dent its armor. You can still shoot and throw bombs. Press V to get out. It also stops when its fuel runs out (the engine sounds lower in the last 5 seconds) or its armor is gone.");
+	m.add_item("Ride-on Mower: squashes most bugs it runs over, 3 damage per hit, 4 armor, 25 seconds of fuel. Go-Kart: very fast, bumps bugs away for 1 damage, 2 armor, 20 seconds of fuel.");
 	m.add_item("Mouse, for sighted players: point in the garden to aim your bow any way you like. Left click shoots, hold it to keep shooting. Right click throws an arrow bomb. Middle click reloads. W A S D walk while the bow keeps aiming at the pointer. Arrow keys turn the bow straight again. Menus can be clicked too, and right click goes back. Turn mouse aiming off in Settings.");
 	m.add_item("B, F, or Control plus Enter: Launch an arrow bomb that explodes in a big radius, blasting nearby bugs.");
 	m.add_item("Target tick: A soft tick tells you a bug is lined up in front of your bow.");

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Synthesize all 43 WAV sound effects for Arrow Shooter (48 kHz, 24-bit PCM, stereo).
+"""Synthesize all 48 WAV sound effects for Arrow Shooter (48 kHz, 24-bit PCM, stereo).
 
 Every file is written as 24-bit, 48,000 Hz stereo WAV. Sounds made in mono
 (the ones placed around the player) get the same signal on both sides, so
@@ -741,6 +741,94 @@ def gen_bug_dash() -> List[float]:
     return fade_edges(out, 2.0, 40.0)
 
 
+def gen_mower_engine() -> List[float]:
+    """Ride-on mower: low chugging engine with a whirring blade (mono 0.6s seamless loop)."""
+    n = int(SAMPLE_RATE * 0.6)
+    rng = random.Random(11)
+    noise = lowpass_inplace([rng.uniform(-1.0, 1.0) for _ in range(n)], 0.12)
+    out: List[float] = []
+    for i in range(n):
+        t = i / SAMPLE_RATE
+        # 15 firing pulses in 0.6 s (25 per second), whole cycles so it loops.
+        pulse = 0.55 + 0.45 * max(0.0, math.sin(TWO_PI * 25.0 * t)) ** 3
+        body = 0.5 * math.sin(TWO_PI * 50.0 * t) + 0.3 * math.sin(TWO_PI * 100.0 * t) + 0.15 * math.sin(TWO_PI * 150.0 * t)
+        blade = 0.18 * math.sin(TWO_PI * 200.0 * t) * (0.7 + 0.3 * math.sin(TWO_PI * 5.0 * t))
+        out.append((body * pulse + blade + noise[i] * 0.35 * pulse) * 0.5)
+    return make_seamless_loop(out, fade_ms=30.0)
+
+
+def gen_kart_engine() -> List[float]:
+    """Go-kart: buzzy high little engine (mono 0.5s seamless loop)."""
+    n = int(SAMPLE_RATE * 0.5)
+    out: List[float] = []
+    for i in range(n):
+        t = i / SAMPLE_RATE
+        f = 120.0
+        saw = 0.0
+        for h in range(1, 8):
+            saw += math.sin(TWO_PI * f * h * t) / h
+        pulse = 0.6 + 0.4 * math.sin(TWO_PI * 40.0 * t)
+        out.append(saw * pulse * 0.32)
+    return make_seamless_loop(out, fade_ms=25.0)
+
+
+def gen_vehicle_start() -> List[float]:
+    """Pull-cord zip, then the engine catches and revs up (mono ~0.9s)."""
+    n = int(SAMPLE_RATE * 0.9)
+    rng = random.Random(5)
+    out = [0.0] * n
+    zip_n = int(0.25 * SAMPLE_RATE)
+    noise = highpass_inplace([rng.uniform(-1.0, 1.0) for _ in range(zip_n)], 0.6)
+    for i in range(zip_n):
+        t = i / float(zip_n)
+        out[i] += noise[i] * math.sin(math.pi * t) * 0.45
+    phase = 0.0
+    for i in range(int(0.3 * SAMPLE_RATE), n):
+        t = (i - int(0.3 * SAMPLE_RATE)) / SAMPLE_RATE
+        f = 40.0 + 90.0 * min(1.0, t / 0.4)
+        phase += TWO_PI * f / SAMPLE_RATE
+        pulse = 0.5 + 0.5 * max(0.0, math.sin(phase / 2.0)) ** 2
+        env = min(1.0, t * 8.0)
+        out[i] += (0.5 * math.sin(phase) + 0.25 * math.sin(phase * 2.0) + 0.12 * math.sin(phase * 3.0)) * pulse * env * 0.6
+    return fade_edges(out, 2.0, 60.0)
+
+
+def gen_vehicle_bump() -> List[float]:
+    """Metal clank and thud: the vehicle hits a bug that survives (mono ~0.22s)."""
+    n = int(SAMPLE_RATE * 0.22)
+    rng = random.Random(9)
+    out: List[float] = []
+    for i in range(n):
+        t = i / SAMPLE_RATE
+        thud = math.sin(TWO_PI * (90.0 - 40.0 * t) * t) * math.exp(-t * 22.0)
+        clank = (math.sin(TWO_PI * 610.0 * t) + 0.7 * math.sin(TWO_PI * 1340.0 * t) + 0.5 * math.sin(TWO_PI * 2210.0 * t)) * math.exp(-t * 30.0)
+        out.append((thud * 0.6 + clank * 0.25 + rng.uniform(-1.0, 1.0) * math.exp(-t * 60.0) * 0.2) * 0.7)
+    return fade_edges(out, 1.0, 20.0)
+
+
+def gen_vehicle_break() -> List[float]:
+    """Engine sputters, clunks and hisses to a stop (mono ~1.0s)."""
+    n = int(SAMPLE_RATE * 1.0)
+    rng = random.Random(21)
+    out = [0.0] * n
+    phase = 0.0
+    for i in range(int(0.6 * SAMPLE_RATE)):
+        t = i / SAMPLE_RATE
+        f = 120.0 * (1.0 - t / 0.75)
+        phase += TWO_PI * max(f, 20.0) / SAMPLE_RATE
+        gate = 1.0 if math.sin(TWO_PI * 9.0 * t + 2.0 * math.sin(TWO_PI * 3.0 * t)) > -0.2 else 0.15
+        out[i] += (0.5 * math.sin(phase) + 0.25 * math.sin(phase * 2.0)) * gate * (1.0 - t / 0.6) * 0.6
+    s0 = int(0.55 * SAMPLE_RATE)
+    for j in range(int(0.12 * SAMPLE_RATE)):
+        t = j / SAMPLE_RATE
+        out[s0 + j] += (math.sin(TWO_PI * 70.0 * t) * 0.7 + math.sin(TWO_PI * 830.0 * t) * 0.3) * math.exp(-t * 25.0) * 0.6
+    hiss = highpass_inplace([rng.uniform(-1.0, 1.0) for _ in range(n)], 0.5)
+    for i in range(int(0.6 * SAMPLE_RATE), n):
+        t = (i - int(0.6 * SAMPLE_RATE)) / SAMPLE_RATE
+        out[i] += hiss[i] * math.exp(-t * 6.0) * 0.25
+    return fade_edges(out, 2.0, 60.0)
+
+
 def main() -> None:
     out_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "sounds")
     os.makedirs(out_dir, exist_ok=True)
@@ -788,6 +876,11 @@ def main() -> None:
         ("reload_done.wav", lambda: write_wav_mono(os.path.join(out_dir, "reload_done.wav"), gen_reload_done())),
         ("quiver_empty.wav", lambda: write_wav_mono(os.path.join(out_dir, "quiver_empty.wav"), gen_quiver_empty())),
         ("bug_dash.wav", lambda: write_wav_mono(os.path.join(out_dir, "bug_dash.wav"), gen_bug_dash())),
+        ("mower_engine.wav", lambda: write_wav_mono(os.path.join(out_dir, "mower_engine.wav"), gen_mower_engine())),
+        ("kart_engine.wav", lambda: write_wav_mono(os.path.join(out_dir, "kart_engine.wav"), gen_kart_engine())),
+        ("vehicle_start.wav", lambda: write_wav_mono(os.path.join(out_dir, "vehicle_start.wav"), gen_vehicle_start())),
+        ("vehicle_bump.wav", lambda: write_wav_mono(os.path.join(out_dir, "vehicle_bump.wav"), gen_vehicle_bump())),
+        ("vehicle_break.wav", lambda: write_wav_mono(os.path.join(out_dir, "vehicle_break.wav"), gen_vehicle_break())),
         ("menu_close.wav", lambda: write_wav_stereo(os.path.join(out_dir, "menu_close.wav"), *gen_chord_fanfare([(0.0, 587.33), (0.06, 440.0)], 0.22, 13.0))),
     ]
 

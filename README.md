@@ -4,6 +4,7 @@
 
 ## Features
 
+- Version 1.7.0: vehicles. A Ride-on Mower (squashes bugs, 4 armor) or a Go-Kart (very fast, bumps bugs away, 2 armor) parks in the garden every third wave. Walk onto it to drive; bugs hit the vehicle instead of you; V gets out; fuel and armor run out.
 - Version 1.6.0: pictures of the garden, bugs, arrows and menus; mouse aiming and shooting for sighted players; reloadable arrows (R); harder waves with faster, tougher bugs and dashing wasps. The score key moved from S to G, and R now reloads (radar is Space).
 - Version 1.5.1: every sound is 24-bit, 48,000 Hz, stereo WAV.
 
@@ -25,6 +26,7 @@
 - **W, A, S, D**: Walk, like the arrow keys. With mouse aiming, the bow keeps pointing at the mouse.
 - **R**: Reload the quiver (36 arrows, 45 on Easy, 30 on Hard; each shot uses 3). An empty quiver reloads by itself.
 - **Mouse**: point to aim at any angle, left click to shoot (hold to keep shooting), right click for an arrow bomb, middle click to reload. Menus can be clicked; right click goes back. The mouse only takes over after a clear move or click. Off switch in Settings.
+- **V**: Get out of a vehicle (Ride-on Mower or Go-Kart). Walk onto a parked one to drive it.
 - **Space**: Radar ping (plays a ping from the nearest bug, speaks where it is, and how many bugs are in the garden).
 - **Q**: Speak where the nearest item or power-up is and how long it stays.
 - **C / H / G**: Speak Coordinates and facing / Health, bombs, arrows, and power-ups / Score, wave, and combo.
@@ -65,7 +67,7 @@ nix-shell -p 'python3.withPackages(p:[p.pygobject3])' dbus xvfb pulseaudio xdoto
 
 Note for Android: NVGT 0.90 passes an empty argument to `aapt2`, which then fails with "failed to open file". Put a small `aapt2` in front of the real one that drops empty arguments.
 
-To regenerate the 43 synthesized WAV sound files (24-bit, 48 kHz, stereo) using Python 3, or only some of them by name:
+To regenerate the 48 synthesized WAV sound files (24-bit, 48 kHz, stereo) using Python 3, or only some of them by name:
 
 ```bash
 python3 tools/generate_sounds.py

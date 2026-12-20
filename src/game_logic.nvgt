@@ -25,6 +25,12 @@ const int PICKUP_PIERCING = 2;
 const int PICKUP_MEGA_HEALTH = 3;
 const int PICKUP_BOMB = 4;
 const int PICKUP_BOOST = 5;
+const int PICKUP_MOWER = 6; // vehicles park in the garden like items
+const int PICKUP_KART = 7;
+
+const int VEHICLE_NONE = 0;
+const int VEHICLE_MOWER = 1;
+const int VEHICLE_KART = 2;
 
 const int EVT_STEP = 1;
 const int EVT_TURN = 2;
@@ -48,6 +54,10 @@ const int EVT_RELOAD_START = 19;
 const int EVT_RELOAD_DONE = 20;
 const int EVT_QUIVER_EMPTY = 21;
 const int EVT_BUG_DASH = 22;
+const int EVT_VEHICLE_ENTER = 23;
+const int EVT_VEHICLE_EXIT = 24;   // int_val: 0 got out, 1 out of fuel, 2 broke down
+const int EVT_VEHICLE_RAM = 25;    // int_val: 1 squashed, 0 bumped
+const int EVT_VEHICLE_DAMAGE = 26;
 
 // Short picture effects for sighted players (splats, blasts, flashes).
 const int FX_SPLAT = 0;
@@ -127,7 +137,26 @@ string pickup_type_name(int t) {
 	if (t == PICKUP_MEGA_HEALTH) return "Medkit";
 	if (t == PICKUP_BOMB) return "Arrow Bomb Crate";
 	if (t == PICKUP_BOOST) return "Power Boost";
+	if (t == PICKUP_MOWER) return "Ride-on Mower";
+	if (t == PICKUP_KART) return "Go-Kart";
 	return "Power-up";
+}
+
+bool is_vehicle_pickup(int t) {
+	return t == PICKUP_MOWER || t == PICKUP_KART;
+}
+
+string vehicle_name(int v) {
+	if (v == VEHICLE_MOWER) return "Ride-on Mower";
+	if (v == VEHICLE_KART) return "Go-Kart";
+	return "nothing";
+}
+
+// Short name used in quick messages: "Mower", "Kart".
+string vehicle_short_name(int v) {
+	if (v == VEHICLE_MOWER) return "Mower";
+	if (v == VEHICLE_KART) return "Kart";
+	return "vehicle";
 }
 
 string difficulty_name(int diff) {
@@ -198,6 +227,7 @@ class Bug {
 	float dash_warn;  // wasps: warning buzz before a dash
 	float dash_left;  // wasps: dash time left
 	float hurt_flash; // picture: flashes when hit
+	float ram_cooldown; // a vehicle cannot hit the same bug again right away
 	bool alive;
 
 	Bug() {
@@ -217,6 +247,7 @@ class Bug {
 		dash_warn = 0.0;
 		dash_left = 0.0;
 		hurt_flash = 0.0;
+		ram_cooldown = 0.0;
 		alive = true;
 	}
 }
@@ -477,6 +508,12 @@ class GameWorld {
 	float hurt_flash;
 	float game_time;
 
+	int move_dir;          // the way the player last walked (pictures)
+	int vehicle;           // what the player drives: VEHICLE_NONE, _MOWER or _KART
+	int vehicle_armor;     // hits the vehicle can still take
+	int vehicle_max_armor;
+	float vehicle_timer;   // seconds of fuel left
+
 	float invuln_timer;
 	float fire_cooldown_timer;
 	float bomb_cooldown_timer;
@@ -542,6 +579,11 @@ class GameWorld {
 		banner_timer = 0.0;
 		hurt_flash = 0.0;
 		game_time = 0.0;
+		move_dir = DIR_UP;
+		vehicle = VEHICLE_NONE;
+		vehicle_armor = 0;
+		vehicle_max_armor = 0;
+		vehicle_timer = 0.0;
 
 		invuln_timer = 0.0;
 		fire_cooldown_timer = 0.0;
@@ -604,8 +646,104 @@ class GameWorld {
 	}
 
 	float player_step_delay(bool held) {
-		if (boost_timer > 0.0) return held ? 0.100 : 0.115;
-		return held ? 0.155 : 0.175;
+		float d = held ? 0.155 : 0.175;
+		if (vehicle == VEHICLE_MOWER) d = held ? 0.115 : 0.13;
+		else if (vehicle == VEHICLE_KART) d = held ? 0.07 : 0.08;
+		if (boost_timer > 0.0) d *= 0.68;
+		return d;
+	}
+
+	// ---- Vehicles ----
+	// Walk onto a parked vehicle to climb in. Driving is faster, bugs you
+	// run into get squashed or bumped away, and bites hit the vehicle's
+	// armor instead of you. It lasts until the fuel runs out, the armor is
+	// gone, or you press V to get out. You can still shoot while driving.
+
+	void enter_vehicle(int kind, float px, float py) {
+		vehicle = kind;
+		if (kind == VEHICLE_MOWER) {
+			vehicle_max_armor = 4;
+			vehicle_timer = 25.0;
+		} else {
+			vehicle_max_armor = 2;
+			vehicle_timer = 20.0;
+		}
+		vehicle_armor = vehicle_max_armor;
+		string how = (kind == VEHICLE_MOWER)
+			? "Run over bugs to squash them."
+			: "Very fast. Ram bugs to bump them away.";
+		emit(EVT_VEHICLE_ENTER, px, py, kind, "Driving the " + vehicle_name(kind) + "! " + how + " Press V to get out.");
+	}
+
+	// reason: 0 you got out, 1 out of fuel, 2 broke down.
+	bool leave_vehicle(int reason = 0) {
+		if (vehicle == VEHICLE_NONE) return false;
+		int kind = vehicle;
+		vehicle = VEHICLE_NONE;
+		vehicle_armor = 0;
+		vehicle_timer = 0.0;
+		string msg = "You got out of the " + vehicle_name(kind);
+		if (reason == 1) msg = "The " + vehicle_name(kind) + " ran out of fuel";
+		else if (reason == 2) msg = "The " + vehicle_name(kind) + " broke down!";
+		// A moment of safety while you climb out.
+		if (invuln_timer < 1.2) invuln_timer = 1.2;
+		emit(EVT_VEHICLE_EXIT, player_x, player_y, reason, msg);
+		return true;
+	}
+
+	int vehicle_ram_damage() {
+		int d = (vehicle == VEHICLE_MOWER) ? 3 : 1;
+		if (boost_timer > 0.0) d *= 2;
+		return d;
+	}
+
+	bool vehicle_parked() {
+		for (uint i = 0; i < pickups.length(); i++) {
+			if (pickups[i].alive && is_vehicle_pickup(pickups[i].type)) return true;
+		}
+		return false;
+	}
+
+	// A bug touched the vehicle: squash it, or bump it away and take a hit.
+	void ram_bug(Bug@ b, float to_px, float to_py, float dist) {
+		if (b.ram_cooldown > 0.0) return;
+		b.ram_cooldown = 0.6;
+		float kx = -to_px;
+		float ky = -to_py;
+		if (dist > 0.001) {
+			kx /= dist;
+			ky /= dist;
+		} else {
+			kx = aim_x;
+			ky = aim_y;
+		}
+		b.hp -= vehicle_ram_damage();
+		if (b.hp <= 0) {
+			emit(EVT_VEHICLE_RAM, b.x, b.y, 1, "Squashed");
+			kill_bug(b);
+			return;
+		}
+		b.x = as_clampf(b.x + kx * 3.0, ARENA_MIN, ARENA_MAX);
+		b.y = as_clampf(b.y + ky * 3.0, ARENA_MIN, ARENA_MAX);
+		b.dash_left = 0.0;
+		b.dash_warn = 0.0;
+		b.hurt_flash = 0.2;
+		emit(EVT_VEHICLE_RAM, b.x, b.y, 0, bug_type_name(b.type) + " bumped, " + b.hp + " left");
+		// A bug that survives the hit bites the vehicle instead of you.
+		if (invuln_timer <= 0.0) {
+			invuln_timer = 0.8;
+			vehicle_armor--;
+			if (vehicle_armor <= 0) {
+				leave_vehicle(2);
+			} else {
+				emit(EVT_VEHICLE_DAMAGE, player_x, player_y, vehicle_armor, vehicle_short_name(vehicle) + " hit, armor " + vehicle_armor + " of " + vehicle_max_armor);
+			}
+		}
+	}
+
+	string describe_vehicle() {
+		if (vehicle == VEHICLE_NONE) return "";
+		return "Driving the " + vehicle_name(vehicle) + ", armor " + vehicle_armor + " of " + vehicle_max_armor + ", " + as_round_int(vehicle_timer) + " seconds of fuel";
 	}
 
 	void emit(int t, float x, float y, int val = 0, string msg = "") {
@@ -673,6 +811,10 @@ class GameWorld {
 		string msg = "Wave " + wave;
 		if (boss_pending) msg += ", Swarm Queen incoming!";
 		emit(EVT_WAVE_START, player_x, player_y, wave, msg);
+		// Every third wave a vehicle is parked in the garden for you.
+		if (wave % 3 == 0 && allow_random_drops && vehicle == VEHICLE_NONE && !vehicle_parked()) {
+			spawn_arena_item((random(1, 2) == 1) ? PICKUP_MOWER : PICKUP_KART);
+		}
 	}
 
 	// Walks one step. keep_aim leaves the bow where the mouse points it
@@ -680,6 +822,7 @@ class GameWorld {
 	void move_player(int dir, bool keep_aim = false) {
 		if (game_over) return;
 		if (!keep_aim || !free_aim) face_cardinal(dir);
+		move_dir = dir;
 		float nx = player_x + dir_dx(dir);
 		float ny = player_y + dir_dy(dir);
 		if (nx < ARENA_MIN || nx > ARENA_MAX || ny < ARENA_MIN || ny > ARENA_MAX) {
@@ -1004,6 +1147,9 @@ class GameWorld {
 		if (difficulty != DIFF_PRACTICE && arrow_bombs <= 1 && random(1, 100) <= 40) {
 			return PICKUP_BOMB;
 		}
+		if ((wave >= 2 || difficulty == DIFF_PRACTICE) && vehicle == VEHICLE_NONE && !vehicle_parked() && random(1, 100) <= 10) {
+			return (random(1, 2) == 1) ? PICKUP_MOWER : PICKUP_KART;
+		}
 		int r = random(1, 100);
 		if (r <= 20) return PICKUP_HEALTH;
 		if (r <= 32) return PICKUP_MEGA_HEALTH;
@@ -1013,7 +1159,7 @@ class GameWorld {
 		return PICKUP_BOOST;
 	}
 
-	void spawn_arena_item() {
+	void spawn_arena_item(int forced_type = -1) {
 		float ix = player_x;
 		float iy = player_y;
 		for (int attempt = 0; attempt < 15; attempt++) {
@@ -1031,7 +1177,7 @@ class GameWorld {
 		if (ix == player_x && iy == player_y) {
 			ix = (player_x < 10.0) ? as_clampf(player_x + 5.0, 1.0, 19.0) : as_clampf(player_x - 5.0, 1.0, 19.0);
 		}
-		spawn_pickup_at(pick_random_pickup_type(), ix, iy);
+		spawn_pickup_at((forced_type >= 0) ? forced_type : pick_random_pickup_type(), ix, iy);
 	}
 
 	void collect_nearby_pickups() {
@@ -1041,8 +1187,12 @@ class GameWorld {
 			float dx = p.x - player_x;
 			float dy = p.y - player_y;
 			if (dx * dx + dy * dy <= 1.5 * 1.5) {
+				// You can drive only one vehicle at a time; it stays parked.
+				if (is_vehicle_pickup(p.type) && vehicle != VEHICLE_NONE) continue;
 				p.alive = false;
-				if (p.type == PICKUP_HEALTH) {
+				if (is_vehicle_pickup(p.type)) {
+					enter_vehicle((p.type == PICKUP_MOWER) ? VEHICLE_MOWER : VEHICLE_KART, p.x, p.y);
+				} else if (p.type == PICKUP_HEALTH) {
 					if (difficulty != DIFF_PRACTICE) {
 						hp = as_clampi(hp + 2, 0, max_hp);
 					}
@@ -1240,6 +1390,11 @@ class GameWorld {
 			to_px = player_x - b.x;
 			to_py = player_y - b.y;
 			dist = sqrt(to_px * to_px + to_py * to_py);
+			if (b.ram_cooldown > 0.0) b.ram_cooldown -= dt;
+			if (vehicle != VEHICLE_NONE) {
+				if (dist <= 1.2) ram_bug(b, to_px, to_py, dist);
+				continue;
+			}
 			if (dist <= 0.95) {
 				if (invuln_timer <= 0.0) {
 					invuln_timer = 1.2;
@@ -1307,6 +1462,10 @@ class GameWorld {
 			if (reload_timer <= 0.0) finish_reload();
 		}
 		update_visuals(dt);
+		if (vehicle != VEHICLE_NONE) {
+			vehicle_timer -= dt;
+			if (vehicle_timer <= 0.0) leave_vehicle(1);
+		}
 
 		if (auto_burst_remaining > 0 && fire_cooldown_timer <= 0.0) {
 			if (shoot_arrow(true)) {
@@ -1470,6 +1629,7 @@ class GameWorld {
 			? "Practice mode, infinite health, infinite arrow bombs"
 			: ("Health " + hp + " of " + max_hp + ", " + arrow_bombs + " arrow bombs");
 		msg += ", " + describe_quiver();
+		if (vehicle != VEHICLE_NONE) msg += ". " + describe_vehicle();
 		if (rapid_timer > 0.0) msg += ", Rapid quiver " + as_round_int(rapid_timer) + " seconds";
 		if (piercing_timer > 0.0) msg += ", Piercing arrows " + as_round_int(piercing_timer) + " seconds";
 		if (boost_timer > 0.0) msg += ", Power boost " + as_round_int(boost_timer) + " seconds";
