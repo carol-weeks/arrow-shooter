@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Synthesize all 52 WAV sound effects for Arrow Shooter (48 kHz, 24-bit PCM, stereo).
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Developers: Carol and Josh (jhdrummer3). Copyright (C) 2026 Carol and Josh (jhdrummer3).
+"""Synthesize all 58 WAV sound effects for Arrow Shooter (48 kHz, 24-bit PCM, stereo).
 
 Every file is written as 24-bit, 48,000 Hz stereo WAV. Sounds made in mono
 (the ones placed around the player) get the same signal on both sides, so
@@ -124,23 +126,22 @@ def fade_edges(samples: List[float], fade_in_ms: float = 3.0, fade_out_ms: float
 
 
 def gen_step(variant: int) -> List[float]:
-    """Crisp outdoor grass/dirt footstep (mono ~0.09s)."""
+    """Loud, clear footstep: a heel thump, a gritty crunch and a toe tap (mono ~0.17s)."""
     rng = random.Random(100 + variant)
-    dur = 0.092
-    n = int(SAMPLE_RATE * dur)
+    n = int(SAMPLE_RATE * 0.17)
     base_freq = [135.0, 148.0, 126.0][variant - 1]
-    noise = [rng.uniform(-1.0, 1.0) for _ in range(n)]
-    lowpass_inplace(noise, 0.28)
-    highpass_inplace(noise, 0.88)
+    low = lowpass_inplace([rng.uniform(-1.0, 1.0) for _ in range(n)], 0.30)
+    grit = highpass_inplace(lowpass_inplace([rng.uniform(-1.0, 1.0) for _ in range(n)], 0.55), 0.80)
     out: List[float] = []
+    phase = 0.0
     for i in range(n):
         t = i / SAMPLE_RATE
-        env_thump = math.exp(-t * 48.0)
-        env_crunch = math.exp(-t * 32.0) * (0.6 + 0.4 * math.sin(TWO_PI * 26.0 * t))
-        thump = math.sin(TWO_PI * (base_freq * math.exp(-t * 14.0)) * t) * env_thump * 0.45
-        crunch = noise[i] * env_crunch * 0.55
-        out.append(thump + crunch)
-    return fade_edges(out, 2.0, 14.0)
+        phase += TWO_PI * base_freq * (1.0 + 0.9 * math.exp(-t * 60.0)) / SAMPLE_RATE
+        thump = math.sin(phase) * math.exp(-t * 30.0) + 0.5 * math.sin(2.0 * phase) * math.exp(-t * 38.0)
+        toe = math.exp(-(t - 0.075) * 42.0) if t > 0.075 else 0.0
+        crunch = (1.6 * grit[i] + 0.8 * low[i]) * (math.exp(-t * 26.0) + 0.55 * toe)
+        out.append(math.tanh(1.5 * (0.75 * thump + 0.95 * crunch)) * 0.93)
+    return fade_edges(out, 1.0, 25.0)
 
 
 def gen_turn() -> List[float]:
@@ -373,104 +374,80 @@ def gen_player_heal() -> List[float]:
 
 
 def gen_bug_beetle() -> List[float]:
-    """Organic rhythmic insect clicking/skittering (mono ~0.70s seamless loop)."""
+    """Crisp dry clicking legs, seven to a loop (mono ~0.70s seamless loop)."""
     rng = random.Random(301)
     n = int(SAMPLE_RATE * 0.725)
     out = [0.0] * n
-    # 7 distinct little carapace clicks across the loop
-    click_times = [0.04, 0.13, 0.22, 0.35, 0.44, 0.52, 0.63]
-    for idx, ct in enumerate(click_times):
+    for idx, ct in enumerate([0.04, 0.13, 0.22, 0.35, 0.44, 0.52, 0.63]):
         start = int(ct * SAMPLE_RATE)
-        cf = 680.0 + (idx % 3) * 140.0
-        clen = int(0.032 * SAMPLE_RATE)
-        for j in range(clen):
+        cf = 1150.0 + (idx % 3) * 260.0
+        for j in range(int(0.04 * SAMPLE_RATE)):
             if start + j >= n:
                 break
             dt = j / SAMPLE_RATE
-            env = math.exp(-dt * 110.0)
-            sig = (math.sin(TWO_PI * cf * dt) + 0.5 * math.sin(TWO_PI * cf * 1.9 * dt) + 0.25 * rng.uniform(-1.0, 1.0))
-            out[start + j] += sig * env * 0.45
-    # Underlying quiet scuttle hum
+            sig = math.sin(TWO_PI * cf * dt) + 0.7 * math.sin(TWO_PI * cf * 2.7 * dt) * math.exp(-dt * 90.0) + 0.6 * rng.uniform(-1.0, 1.0) * math.exp(-dt * 220.0)
+            out[start + j] += sig * math.exp(-dt * 95.0) * 0.5
     for i in range(n):
         t = i / SAMPLE_RATE
         out[i] += math.sin(TWO_PI * 145.0 * t) * 0.10 * (0.6 + 0.4 * math.sin(TWO_PI * 9.0 * t))
     return make_seamless_loop(out, fade_ms=25.0)
 
 
+def _buzz(f: float, t: float, count: int, tilt: float) -> float:
+    """A bright wing buzz: many harmonics, so your ears can tell where it comes from."""
+    return sum(math.sin(TWO_PI * f * k * t + 0.7 * k * k) / (k ** tilt) for k in range(1, count + 1))
+
+
 def gen_bug_fly() -> List[float]:
-    """Warm modulated fly buzz (mono ~0.60s seamless loop)."""
+    """High, light, fluttering buzz (mono ~0.60s seamless loop)."""
     n = int(SAMPLE_RATE * 0.625)
     out: List[float] = []
-    # Exact cycle ratios relative to 0.60s loop after crossfade
     for i in range(n):
         t = i / SAMPLE_RATE
-        # Rapid wing-flutter AM around 22 Hz, carrier 215 Hz + warm harmonics (not harsh)
-        lfo = 0.55 + 0.45 * math.sin(TWO_PI * 22.0 * t)
-        vib = 14.0 * math.sin(TWO_PI * 5.0 * t)
-        f = 215.0 + vib
-        wave_sig = (
-            0.55 * math.sin(TWO_PI * f * t)
-            + 0.30 * math.sin(TWO_PI * f * 2.0 * t)
-            + 0.15 * math.sin(TWO_PI * f * 3.0 * t)
-        )
-        out.append(wave_sig * lfo * 0.45)
+        lfo = 0.55 + 0.45 * math.sin(TWO_PI * 21.6667 * t)
+        bend = 0.06 * math.sin(TWO_PI * 5.0 * t)
+        out.append(_buzz(330.0, t + bend / 330.0, 14, 0.8) * lfo * 0.22)
     return make_seamless_loop(out, fade_ms=25.0)
 
 
 def gen_bug_wasp() -> List[float]:
-    """Aggressive deeper hornet/wasp drone (mono ~0.65s seamless loop)."""
+    """Low, rough, angry drone with a hard edge (mono ~0.65s seamless loop)."""
     n = int(SAMPLE_RATE * 0.675)
     out: List[float] = []
     for i in range(n):
         t = i / SAMPLE_RATE
-        lfo = 0.65 + 0.35 * math.sin(TWO_PI * 14.0 * t)
-        f = 152.0 + 18.0 * math.sin(TWO_PI * 7.0 * t)
-        sig = (
-            0.48 * math.sin(TWO_PI * f * t)
-            + 0.35 * math.sin(TWO_PI * f * 2.0 * t)
-            + 0.22 * math.sin(TWO_PI * f * 3.0 * t)
-            + 0.12 * math.sin(TWO_PI * f * 4.0 * t)
-        )
-        out.append(sig * lfo * 0.45)
+        lfo = 0.60 + 0.40 * math.sin(TWO_PI * 12.3077 * t)
+        bend = 0.10 * math.sin(TWO_PI * 6.15385 * t)
+        out.append(math.tanh(_buzz(160.0, t + bend / 160.0, 24, 0.62) * 0.55) * lfo * 0.55)
     return make_seamless_loop(out, fade_ms=25.0)
 
 
 def gen_bug_tank() -> List[float]:
-    """Heavy armored beetle rumble + crunch steps (mono ~0.85s seamless loop)."""
+    """Heavy stamping and clanking armor (mono ~0.85s seamless loop)."""
     rng = random.Random(304)
     n = int(SAMPLE_RATE * 0.88)
-    noise = [rng.uniform(-1.0, 1.0) for _ in range(n)]
-    lowpass_inplace(noise, 0.12)
+    noise = lowpass_inplace([rng.uniform(-1.0, 1.0) for _ in range(n)], 0.30)
     out: List[float] = []
     for i in range(n):
         t = i / SAMPLE_RATE
-        pulse = 0.5 + 0.5 * math.sin(TWO_PI * 4.0 * t)
-        rumble = (
-            0.55 * math.sin(TWO_PI * 78.0 * t)
-            + 0.35 * math.sin(TWO_PI * 117.0 * t)
-            + 0.20 * math.sin(TWO_PI * 156.0 * t)
-        )
-        crunch = noise[i] * (0.3 + 0.7 * max(0.0, math.sin(TWO_PI * 4.0 * t)) ** 3)
-        out.append((rumble * (0.55 + 0.45 * pulse) + crunch * 0.35) * 0.52)
+        st = (t + 0.10) % 0.2125   # four stamps a loop
+        rumble = 0.55 * math.sin(TWO_PI * 80.0 * t) + 0.35 * math.sin(TWO_PI * 160.0 * t) + 0.2 * math.sin(TWO_PI * 240.0 * t)
+        stamp = (noise[i] * 1.6 + math.sin(TWO_PI * 190.0 * st)) * math.exp(-st * 34.0)
+        clank = (math.sin(TWO_PI * 1130.0 * st) + 0.7 * math.sin(TWO_PI * 2710.0 * st) + 0.4 * math.sin(TWO_PI * 4150.0 * st)) * math.exp(-st * 48.0)
+        out.append(math.tanh(0.40 * rumble + 0.55 * stamp + 0.30 * clank) * 0.75)
     return make_seamless_loop(out, fade_ms=30.0)
 
 
 def gen_bug_boss() -> List[float]:
-    """Dramatic layered Swarm Queen hum with menacing pulse (mono ~1.00s seamless loop)."""
+    """Swarm Queen: a huge pulsing growl with a whole swarm buzzing on top (mono ~1.00s seamless loop)."""
     n = int(SAMPLE_RATE * 1.03)
     out: List[float] = []
     for i in range(n):
         t = i / SAMPLE_RATE
-        pulse = 0.65 + 0.35 * math.sin(TWO_PI * 3.0 * t)
-        f1 = 110.0 + 8.0 * math.sin(TWO_PI * 6.0 * t)
-        f2 = 165.0 + 10.0 * math.cos(TWO_PI * 4.0 * t)
-        sig = (
-            0.42 * math.sin(TWO_PI * f1 * t)
-            + 0.32 * math.sin(TWO_PI * f2 * t)
-            + 0.24 * math.sin(TWO_PI * 220.0 * t)
-            + 0.18 * math.sin(TWO_PI * 330.0 * t)
-        )
-        out.append(sig * pulse * 0.52)
+        pulse = 0.60 + 0.40 * math.sin(TWO_PI * 3.0 * t)
+        growl = _buzz(110.0, t, 16, 0.75) * 0.45 + _buzz(165.0, t, 10, 0.9) * 0.30
+        swarm = _buzz(390.0, t + 0.05 * math.sin(TWO_PI * 7.0 * t) / 390.0, 9, 0.7) * 0.14
+        out.append(math.tanh(growl * pulse + swarm) * 0.66)
     return make_seamless_loop(out, fade_ms=30.0)
 
 
@@ -725,20 +702,100 @@ def gen_quiver_empty() -> List[float]:
 
 
 def gen_bug_dash() -> List[float]:
-    """Angry rising wasp buzz: a wasp is about to dash at you (mono ~0.6s)."""
+    """Loud rising wasp scream: it is about to dash at you (mono ~0.6s)."""
     n = int(SAMPLE_RATE * 0.6)
     out: List[float] = []
     phase = 0.0
     for i in range(n):
+        frac = i / n
+        phase += TWO_PI * (260.0 + 640.0 * frac * frac) / SAMPLE_RATE
+        lfo = 0.65 + 0.35 * math.sin(TWO_PI * 24.0 * i / SAMPLE_RATE)
+        sig = sum(math.sin(phase * k + k) / (k ** 0.6) for k in range(1, 11))
+        out.append(math.tanh(sig * 0.8) * lfo * min(1.0, frac * 6.0) * 0.85)
+    return fade_edges(out, 2.0, 30.0)
+
+
+# ---- Coming at you (1.10.0): one clear warning for each kind of bug ----
+
+def gen_incoming_beetle() -> List[float]:
+    """Three quick hollow knocks, going down."""
+    n = int(SAMPLE_RATE * 0.42)
+    out = [0.0] * n
+    rng = random.Random(611)
+    for k, f in enumerate([1500.0, 1200.0, 950.0]):
+        s0 = int(0.11 * k * SAMPLE_RATE)
+        for j in range(min(n - s0, int(0.16 * SAMPLE_RATE))):
+            t = j / SAMPLE_RATE
+            out[s0 + j] += (math.sin(TWO_PI * f * t) + 0.6 * math.sin(TWO_PI * f * 2.4 * t) * math.exp(-t * 60.0) + 0.8 * rng.uniform(-1.0, 1.0) * math.exp(-t * 300.0)) * math.exp(-t * 34.0) * 0.62
+    return fade_edges(out, 0.5, 20.0)
+
+
+def gen_incoming_fly() -> List[float]:
+    """Two fast chirps, going up."""
+    n = int(SAMPLE_RATE * 0.40)
+    out = [0.0] * n
+    for k in range(2):
+        s0, m, phase = int(0.19 * k * SAMPLE_RATE), int(0.15 * SAMPLE_RATE), 0.0
+        for j in range(m):
+            u = j / m
+            phase += TWO_PI * (900.0 + 1300.0 * u + 250.0 * k) / SAMPLE_RATE
+            sig = math.sin(phase) + 0.5 * math.sin(2.0 * phase) + 0.3 * math.sin(3.0 * phase)
+            out[s0 + j] += sig * math.sin(math.pi * u) ** 0.6 * (0.7 + 0.3 * math.sin(TWO_PI * 60.0 * j / SAMPLE_RATE)) * 0.52
+    return fade_edges(out, 1.0, 15.0)
+
+
+def gen_incoming_wasp() -> List[float]:
+    """Two harsh zaps, like an alarm."""
+    n = int(SAMPLE_RATE * 0.46)
+    out = [0.0] * n
+    for k in range(2):
+        s0, m = int(0.23 * k * SAMPLE_RATE), int(0.19 * SAMPLE_RATE)
+        for j in range(m):
+            u, t = j / m, j / SAMPLE_RATE
+            f = 420.0 if (j // int(0.045 * SAMPLE_RATE)) % 2 == 0 else 560.0
+            out[s0 + j] += math.tanh(_buzz(f, t, 12, 0.6) * 0.9) * min(1.0, u * 14.0) * min(1.0, (1.0 - u) * 7.0) * 0.72
+    return fade_edges(out, 1.0, 15.0)
+
+
+def gen_incoming_tank() -> List[float]:
+    """Two heavy metal stamps."""
+    n = int(SAMPLE_RATE * 0.62)
+    out = [0.0] * n
+    rng = random.Random(614)
+    for k in range(2):
+        s0 = int(0.27 * k * SAMPLE_RATE)
+        for j in range(min(n - s0, int(0.34 * SAMPLE_RATE))):
+            t = j / SAMPLE_RATE
+            thud = math.sin(TWO_PI * (85.0 * t + 1.2 * (1.0 - math.exp(-t * 40.0)))) * math.exp(-t * 11.0)
+            clang = (math.sin(TWO_PI * 870.0 * t) + 0.8 * math.sin(TWO_PI * 2130.0 * t) + 0.5 * math.sin(TWO_PI * 3590.0 * t)) * math.exp(-t * 17.0)
+            out[s0 + j] += 0.60 * thud + 0.28 * clang + 0.5 * rng.uniform(-1.0, 1.0) * math.exp(-t * 130.0)
+    return fade_edges(out, 0.5, 30.0)
+
+
+def gen_incoming_boss() -> List[float]:
+    """A long rough war horn (mono ~1.1s)."""
+    n = int(SAMPLE_RATE * 1.1)
+    out: List[float] = []
+    phase = 0.0
+    for i in range(n):
         t = i / SAMPLE_RATE
-        frac = t / 0.6
-        f = 170.0 + 260.0 * frac * frac
-        phase += TWO_PI * f / SAMPLE_RATE
-        lfo = 0.6 + 0.4 * math.sin(TWO_PI * 22.0 * t)
-        sig = 0.5 * math.sin(phase) + 0.3 * math.sin(phase * 2.0) + 0.2 * math.sin(phase * 3.0)
-        env = min(1.0, frac * 4.0)
-        out.append(sig * lfo * env * 0.6)
+        phase += TWO_PI * (147.0 + 40.0 * min(1.0, t * 5.0)) / SAMPLE_RATE
+        sig = sum(math.sin(phase * k) / (k ** 0.55) + 0.6 * math.sin(phase * 1.5 * k) / (k ** 0.8) for k in range(1, 13))
+        env = min(1.0, t * 18.0) * min(1.0, (1.1 - t) * 5.0)
+        out.append(math.tanh(sig * 0.65) * env * (0.8 + 0.2 * math.sin(TWO_PI * 17.0 * t)) * 0.85)
     return fade_edges(out, 2.0, 40.0)
+
+
+def gen_danger_near() -> List[float]:
+    """Short sharp double tick: a bug is right on top of you. It plays faster as the bug gets closer."""
+    n = int(SAMPLE_RATE * 0.075)
+    out: List[float] = []
+    for i in range(n):
+        t = i / SAMPLE_RATE
+        u = t if t < 0.035 else t - 0.035
+        f = 1900.0 if t < 0.035 else 2500.0
+        out.append((math.sin(TWO_PI * f * u) + 0.5 * math.sin(TWO_PI * f * 2.0 * u)) * min(1.0, u * 1500.0) * math.exp(-u * 75.0) * 0.66)
+    return fade_edges(out, 0.5, 8.0)
 
 
 def gen_mower_engine() -> List[float]:
@@ -937,6 +994,12 @@ def main() -> None:
         ("reload_start.wav", lambda: write_wav_mono(os.path.join(out_dir, "reload_start.wav"), gen_reload_start())),
         ("reload_done.wav", lambda: write_wav_mono(os.path.join(out_dir, "reload_done.wav"), gen_reload_done())),
         ("quiver_empty.wav", lambda: write_wav_mono(os.path.join(out_dir, "quiver_empty.wav"), gen_quiver_empty())),
+        ("incoming_beetle.wav", lambda: write_wav_mono(os.path.join(out_dir, "incoming_beetle.wav"), gen_incoming_beetle())),
+        ("incoming_fly.wav", lambda: write_wav_mono(os.path.join(out_dir, "incoming_fly.wav"), gen_incoming_fly())),
+        ("incoming_wasp.wav", lambda: write_wav_mono(os.path.join(out_dir, "incoming_wasp.wav"), gen_incoming_wasp())),
+        ("incoming_tank.wav", lambda: write_wav_mono(os.path.join(out_dir, "incoming_tank.wav"), gen_incoming_tank())),
+        ("incoming_boss.wav", lambda: write_wav_mono(os.path.join(out_dir, "incoming_boss.wav"), gen_incoming_boss())),
+        ("danger_near.wav", lambda: write_wav_mono(os.path.join(out_dir, "danger_near.wav"), gen_danger_near())),
         ("bug_dash.wav", lambda: write_wav_mono(os.path.join(out_dir, "bug_dash.wav"), gen_bug_dash())),
         ("mower_engine.wav", lambda: write_wav_mono(os.path.join(out_dir, "mower_engine.wav"), gen_mower_engine())),
         ("kart_engine.wav", lambda: write_wav_mono(os.path.join(out_dir, "kart_engine.wav"), gen_kart_engine())),

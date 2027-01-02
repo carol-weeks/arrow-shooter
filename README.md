@@ -4,6 +4,7 @@
 
 ## Features
 
+- Version 1.10.0: voice prompts while you play, spoken by a recorded Piper voice ("Wasp, left!", waves, items, health), with a setting for the Piper voice, your screen reader, or off (O during a game). A warning sound of its own for each kind of bug coming at you, a danger tick when one is very close, clearer bug sounds, and louder footsteps.
 - Version 1.9.0: touch screens on laptops and desktops. Once you touch the screen, an arrow pad (walk) and buttons (Shoot, Bomb, Reload, Heli, Get out, Pause) appear beside the garden; tap or hold the garden to aim and shoot there; tap menu items. Settings, Touch Screen, can switch to phone-style gestures or off.
 - Version 1.8.0: arrow helicopters. Press E to launch one; it circles you and shoots the nearest bug by itself for 15 seconds, then flies home. Start with 1 (2 on Easy), carry up to 3, two can fly at once; Helicopter Crates and Swarm Queens give more.
 - Version 1.7.0: vehicles. A Ride-on Mower (squashes bugs, 4 armor) or a Go-Kart (very fast, bumps bugs away, 2 armor) parks in the garden every third wave. Walk onto it to drive; bugs hit the vehicle instead of you; V gets out; fuel and armor run out.
@@ -33,6 +34,7 @@
 - **Space**: Radar ping (plays a ping from the nearest bug, speaks where it is, and how many bugs are in the garden).
 - **Q**: Speak where the nearest item or power-up is and how long it stays.
 - **C / H / G**: Speak Coordinates and facing / Health, bombs, arrows, and power-ups / Score, wave, and combo.
+- **O**: Voice prompts: Piper voice, screen reader, or off.
 - **T**: Toggle target alignment tick.
 - **Tab**: Toggle 3D HRTF headphone mode.
 - **Minus / Equals (or Page Down / Page Up)**: Adjust master volume.
@@ -71,15 +73,27 @@ nix-shell -p 'python3.withPackages(p:[p.pygobject3])' dbus xvfb pulseaudio xdoto
 
 Note for Android: NVGT 0.90 passes an empty argument to `aapt2`, which then fails with "failed to open file". Put a small `aapt2` in front of the real one that drops empty arguments.
 
-To regenerate the 52 synthesized WAV sound files (24-bit, 48 kHz, stereo) using Python 3, or only some of them by name:
+The Linux download is NVGT's bundle plus the license and the Nix files for NixOS and Sona: `scripts/make-linux-download.sh ArrowShooter.tar.gz dist/ArrowShooter-Linux.tar.gz`. Put its checksum (`nix hash file`) in `sona/package.nix`.
+
+`tests/linux_voice_check.sh` plays the game in a private hidden setup, records it, and checks the voice prompts. `tests/distro-test.sh` installs the download in a container (Debian, Ubuntu, Fedora, Arch, NixOS) and checks that the game opens.
+
+To regenerate the 58 synthesized WAV sound files (24-bit, 48 kHz, stereo) using Python 3, or only some of them by name:
 
 ```bash
 python3 tools/generate_sounds.py
 python3 tools/generate_sounds.py reload_start.wav bug_dash.wav
 ```
 
+The 163 voice recordings in `sounds/voice/` are made with [Piper](https://github.com/OHF-Voice/piper1-gpl) and its Kristin voice, which is trained on public domain recordings. To make them again:
+
+```bash
+nix-shell -p piper-tts 'python3.withPackages(p:[p.numpy p.scipy p.soundfile])' --run 'python3 tools/make_voice.py en_US-kristin-medium.onnx'
+```
+
 The on-screen text uses the DejaVu Sans font, in `fonts/` with its license (`fonts/DejaVu-LICENSE.txt`).
 
 ## License
+
+Developers: Carol and Josh (jhdrummer3). Copyright (C) 2026 Carol and Josh (jhdrummer3).
 
 GNU Affero General Public License v3.0 (AGPL-3.0). See [LICENSE](LICENSE).

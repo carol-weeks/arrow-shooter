@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Developers: Carol and Josh (jhdrummer3). Copyright (C) 2026 Carol and Josh (jhdrummer3).
 // Pictures and mouse support for sighted players.
 // The game is still played fully by ear: everything drawn here also has a
 // sound or speech. Drawing never changes the game.

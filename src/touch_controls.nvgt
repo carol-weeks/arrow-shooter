@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Developers: Carol and Josh (jhdrummer3). Copyright (C) 2026 Carol and Josh (jhdrummer3).
 // Touch screen controls for Arrow Shooter on Android (and any touch screen).
 // Each gesture presses the same key a keyboard player would press, so the
 // menus and the game work the same way with touch as with keys.
@@ -44,6 +46,7 @@ touch_keyboard_interface@ g_touch_iface = null;
 int g_menu_sim_key = 0;
 
 void say(const string&in text, bool interrupt = true) {
+	g_voice.stop(); // never two voices at once
 	g_speech_explicit = true;
 	g_speech_want_interrupt = interrupt;
 	speak(text, interrupt);

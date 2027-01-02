@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Developers: Carol and Josh (jhdrummer3). Copyright (C) 2026 Carol and Josh (jhdrummer3).
 # Install Arrow Shooter for just you on Sona. Run: sona/install-local.sh
 # It appears in the menu under Games. To remove it: sona/install-local.sh remove
 # Your settings and high scores stay in ~/.local/share/SonaGroop/ArrowShooter.

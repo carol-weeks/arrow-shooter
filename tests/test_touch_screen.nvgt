@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Developers: Carol and Josh (jhdrummer3). Copyright (C) 2026 Carol and Josh (jhdrummer3).
 // Tests for touch screens on laptops and desktop computers (src/touch_screen.nvgt).
 // Run: nvgt tests/test_touch_screen.nvgt
 
