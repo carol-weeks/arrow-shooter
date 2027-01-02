@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Developers: Carol and Josh (jhdrummer3). Copyright (C) 2026 Carol and Josh (jhdrummer3).
 // Core game state, physics, waves, scoring, and persistence for Arrow Shooter.
 
 const float ARENA_MIN = 0.0;
@@ -63,6 +65,24 @@ const int EVT_HELI_LAUNCH = 27;
 const int EVT_HELI_SHOOT = 28;
 const int EVT_HELI_LEAVE = 29;
 const int EVT_HELI_EMPTY = 30;
+const int EVT_INCOMING = 31;       // a bug is coming at you; int_val: which kind
+
+// Voice prompts while you play: who says them.
+const int VOICE_OFF = 0;
+const int VOICE_PIPER = 1;
+const int VOICE_READER = 2;
+
+string voice_mode_name(int mode) {
+	if (mode == VOICE_PIPER) return "On, Piper voice";
+	if (mode == VOICE_READER) return "On, screen reader";
+	return "Off";
+}
+
+// How close a bug comes before its warning, and how far it must go before the next one.
+const float INCOMING_DIST = 7.0;
+const float INCOMING_AGAIN = 9.0;
+// This close, the danger tick starts.
+const float DANGER_DIST = 4.0;
 
 // Arrow helicopters: how long one fights for you, and how often it shoots.
 const float HELI_TIME = 15.0;
@@ -238,6 +258,7 @@ class Bug {
 	float dash_warn;  // wasps: warning buzz before a dash
 	float dash_left;  // wasps: dash time left
 	float hurt_flash; // picture: flashes when hit
+	bool warned;       // you have been told that it is coming
 	float ram_cooldown; // a vehicle cannot hit the same bug again right away
 	bool alive;
 
@@ -259,6 +280,7 @@ class Bug {
 		dash_left = 0.0;
 		hurt_flash = 0.0;
 		ram_cooldown = 0.0;
+		warned = false;
 		alive = true;
 	}
 }
@@ -401,6 +423,8 @@ class GameSettings {
 	bool ambience = true;
 	bool mouse_aim = true;
 	int touch_mode = 0; // computers with touch screens: 0 buttons, 1 phone gestures, 2 off
+	int voice_prompts = VOICE_PIPER; // the voice while you play
+	bool incoming_sounds = true; // warnings when something comes at you
 	int master_volume = 0; // dB from -30 to 0
 
 	string config_path() {
@@ -426,6 +450,8 @@ class GameSettings {
 			else if (k == "ambience") ambience = (v == "1" || v == "true");
 			else if (k == "mouse_aim") mouse_aim = (v == "1" || v == "true");
 			else if (k == "touch_mode") touch_mode = as_clampi(parse_int(v), 0, 2);
+			else if (k == "voice_prompts") voice_prompts = as_clampi(parse_int(v), 0, 2);
+			else if (k == "incoming_sounds") incoming_sounds = (v == "1" || v == "true");
 			else if (k == "master_volume") master_volume = as_clampi(parse_int(v), -30, 0);
 		}
 	}
@@ -438,6 +464,8 @@ class GameSettings {
 		content += "ambience=" + (ambience ? "1" : "0") + "\n";
 		content += "mouse_aim=" + (mouse_aim ? "1" : "0") + "\n";
 		content += "touch_mode=" + touch_mode + "\n";
+		content += "voice_prompts=" + voice_prompts + "\n";
+		content += "incoming_sounds=" + (incoming_sounds ? "1" : "0") + "\n";
 		content += "master_volume=" + master_volume + "\n";
 		return file_put_contents(config_path(), content);
 	}
@@ -1531,7 +1559,7 @@ class GameWorld {
 						if (b.dash_timer <= 0.0 && dist < 14.0) {
 							b.dash_warn = 0.6;
 							b.dash_timer = 4.0 + float(random(0, 30)) * 0.1;
-							emit(EVT_BUG_DASH, b.x, b.y, b.id, "Wasp dash");
+							emit(EVT_BUG_DASH, b.x, b.y, b.id, "Dash " + aim_name(b.x - player_x, b.y - player_y));
 						}
 					}
 				}
@@ -1567,6 +1595,12 @@ class GameWorld {
 			to_py = player_y - b.y;
 			dist = sqrt(to_px * to_px + to_py * to_py);
 			if (b.ram_cooldown > 0.0) b.ram_cooldown -= dt;
+			if (!b.warned && dist <= INCOMING_DIST) {
+				b.warned = true;
+				emit(EVT_INCOMING, b.x, b.y, b.type, bug_type_name(b.type) + " " + aim_name(b.x - player_x, b.y - player_y));
+			} else if (b.warned && dist >= INCOMING_AGAIN) {
+				b.warned = false;
+			}
 			if (vehicle != VEHICLE_NONE) {
 				if (dist <= 1.2) ram_bug(b, to_px, to_py, dist);
 				continue;
@@ -1734,6 +1768,15 @@ class GameWorld {
 			}
 		}
 		return best;
+	}
+
+	// How far the nearest bug is, or -1 if there is none.
+	float nearest_bug_distance() {
+		Bug@ b = get_nearest_bug();
+		if (@b == null) return -1.0;
+		float dx = b.x - player_x;
+		float dy = b.y - player_y;
+		return sqrt(dx * dx + dy * dy);
 	}
 
 	Bug@ get_nearest_bug() {

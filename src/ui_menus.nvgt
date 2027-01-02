@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Developers: Carol and Josh (jhdrummer3). Copyright (C) 2026 Carol and Josh (jhdrummer3).
 // Accessible NVGT menus for Arrow Shooter.
 
 #include "menu.nvgt"
@@ -86,6 +88,13 @@ void show_learn_sounds_menu() {
 		"Footsteps on grass",
 		"Turn bow in place",
 		"Garden fence bump",
+		"Voice prompt: wasp on the left",
+		"Beetle coming at you",
+		"Fly coming at you",
+		"Wasp coming at you",
+		"Tank beetle coming at you",
+		"Swarm Queen coming at you",
+		"Danger tick, a bug is very close",
 		"Bow shoot",
 		"Arrow flying",
 		"Arrow hits fence",
@@ -128,6 +137,13 @@ void show_learn_sounds_menu() {
 		"sounds/step1.wav",
 		"sounds/turn.wav",
 		"sounds/wall.wav",
+		"sounds/voice/wasp_left.wav",
+		"sounds/incoming_beetle.wav",
+		"sounds/incoming_fly.wav",
+		"sounds/incoming_wasp.wav",
+		"sounds/incoming_tank.wav",
+		"sounds/incoming_boss.wav",
+		"sounds/danger_near.wav",
 		"sounds/bow_shoot.wav",
 		"sounds/arrow_fly.wav",
 		"sounds/arrow_wall.wav",
@@ -217,6 +233,8 @@ void show_how_to_play_menu() {
 	m.add_item("Q: Speak where the nearest item or power-up is and how long it stays.");
 	m.add_item("G: Speak your score, wave number, combo, and bugs remaining.");
 	m.add_item("Waves get harder as you go: more bugs, faster bugs, and from wave 4 bugs that take more hits. From wave 3, wasps buzz a rising warning and then dash straight at you, so move or shoot fast.");
+	m.add_item("Voice prompts: while you play, a voice calls what comes at you and from where, like Wasp, left, and tells you about waves, items and your health. In Settings, or with O during a game, choose the Piper voice, your screen reader, or off. Menus and the answers to your keys always come from your screen reader.");
+	m.add_item("Warnings: every kind of bug has its own warning sound when it comes within 7 steps. Within 4 steps you hear a sharp double tick, faster and higher as the bug gets closer. Turn these off in Settings, Incoming Warning Sounds.");
 	m.add_item("T: Toggle target alignment tick on or off.");
 	m.add_item("Tab: Toggle 3D HRTF headphone audio on or off.");
 	m.add_item("Minus and Equals, or Page Down and Page Up: Adjust master volume.");
@@ -255,6 +273,8 @@ string format_volume_label(int vol_db) {
 
 void show_settings_menu(GameSettings@ settings, AudioManager@ audio, bool in_game = false) {
 	menu@ m = create_game_menu("Settings. Press enter on an option to change it, or escape to go back.");
+	int i_voice = m.add_item("Voice Prompts While Playing: " + voice_mode_name(settings.voice_prompts), "voice_prompts");
+	int i_inc = m.add_item("Incoming Warning Sounds: " + (settings.incoming_sounds ? "On" : "Off"), "incoming_sounds");
 	int i_hrtf = m.add_item("3D HRTF Headphone Audio: " + (settings.hrtf ? "On" : "Off"), "hrtf");
 	int i_lock = m.add_item("Target Alignment Tick: " + (settings.target_lock ? "On" : "Off"), "target_lock");
 	int i_dir = m.add_item("Speak Direction When Turning: " + (settings.speak_direction ? "On" : "Off"), "speak_direction");
@@ -276,7 +296,20 @@ void show_settings_menu(GameSettings@ settings, AudioManager@ audio, bool in_gam
 			return;
 		}
 		string id = m.selected_item_id;
-		if (id == "hrtf") {
+		if (id == "voice_prompts") {
+			settings.voice_prompts = (settings.voice_prompts + 1) % 3;
+			audio.apply_settings(settings, in_game);
+			settings.save();
+			string lbl = "Voice Prompts While Playing: " + voice_mode_name(settings.voice_prompts);
+			m.set_item_text(i_voice, lbl);
+			say(lbl, true);
+		} else if (id == "incoming_sounds") {
+			settings.incoming_sounds = !settings.incoming_sounds;
+			settings.save();
+			string lbl = "Incoming Warning Sounds: " + (settings.incoming_sounds ? "On" : "Off");
+			m.set_item_text(i_inc, lbl);
+			say(lbl, true);
+		} else if (id == "hrtf") {
 			settings.hrtf = !settings.hrtf;
 			audio.apply_settings(settings, in_game);
 			settings.save();

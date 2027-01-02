@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Developers: Carol and Josh (jhdrummer3). Copyright (C) 2026 Carol and Josh (jhdrummer3).
 # Checks the pictures and the mouse on Linux, in a private test setup: its
 # own runtime folder, home, D-Bus session, hidden display (Xvfb :88), silent
 # sound server and a stand-in for Linda. Nothing reaches your screen, mouse,
@@ -37,6 +39,8 @@ import -window root "$SHOTS/1-main-menu.png"
 xdotool mousemove $((X + WIDTH / 2)) $((Y + 115)); sleep 0.5; xdotool click 1
 sleep 3
 import -window root "$SHOTS/2-game-start.png"
+# The prompts are in the recorded voice at first; O hands them to the screen reader, which this test reads.
+xdotool key o; sleep 0.5
 # Aim up and to the right of the player (garden centre) and shoot.
 xdotool mousemove $((X + WIDTH / 2 + 300)) $((Y + 120)); sleep 0.3
 for i in 1 2 3; do xdotool click 1; sleep 0.25; done
@@ -55,7 +59,7 @@ import -window root "$SHOTS/6-helicopter.png"
 xdotool key h; sleep 1
 sleep 1; kill $G $FL $SPD 2>/dev/null; sleep 1; kill -9 $G 2>/dev/null; kill $XVFB $PA 2>/dev/null
 fail=0
-for want in "Play Game, Normal" "Wave 1" "33 of 36 arrows\|30 of 36 arrows\|27 of 36 arrows" "Health" "36 of 36 arrows" "facing Up and right" "Arrow helicopter launched" "one flying for"; do
+for want in "Play Game, Normal" "Voice prompts: On, screen reader" "33 of 36 arrows\|30 of 36 arrows\|27 of 36 arrows" "Health" "36 of 36 arrows" "facing Up and right" "Arrow helicopter launched" "one flying for"; do
   grep -q "SAY: .*\($want\)" "$LOG" && echo "ok: $want" || { echo "MISSING: $want"; fail=1; }
 done
 [ $fail = 0 ] && echo "Mouse check passed. Pictures are in tests/shots." || { echo "Mouse check failed. Heard:"; cat "$LOG"; }

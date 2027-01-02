@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Developers: Carol and Josh (jhdrummer3). Copyright (C) 2026 Carol and Josh (jhdrummer3).
 // 2D/HRTF spatial audio manager and speech feedback for Arrow Shooter.
 
 #include "sound_pool.nvgt"
@@ -11,10 +13,22 @@ string bug_sound_file(int bug_type) {
 	return "sounds/bug_boss.wav";
 }
 
+string incoming_sound_file(int bug_type) {
+	if (bug_type == BUG_BEETLE) return "sounds/incoming_beetle.wav";
+	if (bug_type == BUG_FLY) return "sounds/incoming_fly.wav";
+	if (bug_type == BUG_WASP) return "sounds/incoming_wasp.wav";
+	if (bug_type == BUG_TANK) return "sounds/incoming_tank.wav";
+	return "sounds/incoming_boss.wav";
+}
+
 class AudioManager {
 	sound_pool pool;
 	sound ambience_sound;
 	float lock_timer;
+	float danger_timer;     // time to the next danger tick
+	float warn_voice_timer; // the voice calls one bug at a time
+	int voice_mode;
+	float bug_loop_volume;  // lower while the recorded voice speaks
 	float wall_speak_timer;
 	int last_step_dir;
 	int engine_slot;   // the engine of the vehicle you drive
@@ -29,11 +43,16 @@ class AudioManager {
 		pool.max_distance = 35;
 		pool.hrtf = true;
 		lock_timer = 0.0;
+		danger_timer = 0.0;
+		warn_voice_timer = 0.0;
+		voice_mode = VOICE_PIPER;
+		bug_loop_volume = -3.0;
 		wall_speak_timer = 0.0;
 		last_step_dir = -1;
 	}
 
 	void apply_settings(GameSettings@ settings, bool play_ambience = false) {
+		voice_mode = settings.voice_prompts;
 		sound_master_volume = float(settings.master_volume);
 		set_sound_global_hrtf(settings.hrtf);
 		pool.hrtf = settings.hrtf;
@@ -57,6 +76,7 @@ class AudioManager {
 
 	void pause_world() {
 		pool.pause_all();
+		g_voice.stop();
 		if (ambience_sound.playing) ambience_sound.pause();
 	}
 
@@ -67,6 +87,7 @@ class AudioManager {
 
 	void stop_all(bool stop_ambience = true) {
 		pool.destroy_all();
+		g_voice.stop();
 		engine_slot = -1;
 		engine_kind = 0;
 		if (stop_ambience && ambience_sound.active) {
@@ -89,29 +110,49 @@ class AudioManager {
 		say(desc, true);
 	}
 
+	// What the game tells you by itself, in the voice you chose. Answers to
+	// your own keys, and the menus, always come from the screen reader (say).
+	void prompt(const string&in text, bool interrupt) {
+		if (voice_mode == VOICE_OFF) return;
+		if (voice_mode == VOICE_PIPER && g_voice.play(text, interrupt)) return;
+		say(text, interrupt);
+	}
+
+	// "Wasp left!": quick, one at a time, and never over other news.
+	void warn(const string&in text, float pause) {
+		if (voice_mode == VOICE_OFF || warn_voice_timer > 0.0) return;
+		if (voice_mode == VOICE_PIPER && g_voice.busy() && !g_voice.warning) return;
+		prompt(text, voice_mode == VOICE_PIPER);
+		g_voice.warning = (voice_mode == VOICE_PIPER);
+		warn_voice_timer = pause;
+	}
+
 	void sync_world(GameWorld@ world, GameSettings@ settings, float dt) {
 		if (wall_speak_timer > 0.0) {
 			wall_speak_timer = as_clampf(wall_speak_timer - dt, 0.0, 5.0);
 		}
+
+		if (warn_voice_timer > 0.0) warn_voice_timer -= dt;
+		g_voice.update();
 
 		GameEvent@[] events = world.take_events();
 		for (uint i = 0; i < events.length(); i++) {
 			GameEvent@ evt = events[i];
 			if (evt.type == EVT_STEP) {
 				string sf = "sounds/step" + random(1, 3) + ".wav";
-				pool.play_stationary_extended(sf, false, 0.0, 0.0, -4.0, float(random(96, 104)));
+				pool.play_stationary_extended(sf, false, 0.0, 0.0, 0.0, float(random(96, 104)));
 				if (settings.speak_direction && evt.int_val != last_step_dir) {
-					say(dir_name(evt.int_val), true);
+					prompt(dir_name(evt.int_val), true);
 				}
 				last_step_dir = evt.int_val;
 			} else if (evt.type == EVT_TURN) {
 				pool.play_extended_2d("sounds/turn.wav", world.player_x, world.player_y, evt.x, evt.y, 0.0, 0, 0, 0, 0, false, 0.0, 0.0, -3.0, 100.0);
-				if (settings.speak_direction) say(evt.text, true);
+				if (settings.speak_direction) prompt(evt.text, true);
 				last_step_dir = evt.int_val;
 			} else if (evt.type == EVT_WALL) {
 				pool.play_extended_2d("sounds/wall.wav", world.player_x, world.player_y, evt.x, evt.y, 0.0, 0, 0, 0, 0, false, 0.0, 0.0, 0.0, 100.0);
 				if (wall_speak_timer <= 0.0) {
-					say("Fence", true);
+					prompt("Fence", true);
 					wall_speak_timer = 0.85;
 				}
 			} else if (evt.type == EVT_SHOOT) {
@@ -121,44 +162,48 @@ class AudioManager {
 				pool.play_extended_2d("sounds/bomb_shoot.wav", world.player_x, world.player_y, evt.x, evt.y, 0.0, 0, 0, 0, 0, false, 0.0, 0.0, 0.0, 100.0);
 			} else if (evt.type == EVT_BOMB_EXPLODE) {
 				pool.play_extended_2d("sounds/bomb_explode.wav", world.player_x, world.player_y, evt.x, evt.y, 0.0, 0, 0, 0, 0, false, 0.0, 0.0, 1.5, 100.0);
-				if (!evt.text.empty() && !world.game_over) say(evt.text, false);
+				if (!evt.text.empty() && !world.game_over) prompt(evt.text, false);
 			} else if (evt.type == EVT_BOMB_EMPTY) {
 				pool.play_stationary_extended("sounds/bomb_empty.wav", false, 0.0, 0.0, 0.0, 100.0);
-				say(evt.text, true);
+				prompt(evt.text, true);
 			} else if (evt.type == EVT_RELOAD_START) {
 				pool.play_stationary_extended("sounds/reload_start.wav", false, 0.0, 0.0, -2.0, (world.rapid_timer > 0.0) ? 140.0 : 100.0);
 				// Speak only when it happens by itself, so the player knows why the bow is quiet.
-				if (evt.int_val == 1 && !world.game_over) say(evt.text, false);
+				if (evt.int_val == 1 && !world.game_over) prompt(evt.text, false);
 			} else if (evt.type == EVT_RELOAD_DONE) {
 				pool.play_stationary_extended("sounds/reload_done.wav", false, 0.0, 0.0, -1.0, 100.0);
 			} else if (evt.type == EVT_QUIVER_EMPTY) {
 				pool.play_stationary_extended("sounds/quiver_empty.wav", false, 0.0, 0.0, -2.0, 100.0);
 			} else if (evt.type == EVT_BUG_DASH) {
-				pool.play_extended_2d("sounds/bug_dash.wav", world.player_x, world.player_y, evt.x, evt.y, 0.0, 0, 0, 0, 0, false, 0.0, 0.0, 0.0, 100.0);
+				pool.play_extended_2d("sounds/bug_dash.wav", world.player_x, world.player_y, evt.x, evt.y, 0.0, 0, 0, 0, 0, false, 0.0, 0.0, -5.0, 100.0);
+				if (!world.game_over) warn(evt.text, 0.9);
+			} else if (evt.type == EVT_INCOMING) {
+				if (settings.incoming_sounds) pool.play_extended_2d(incoming_sound_file(evt.int_val), world.player_x, world.player_y, evt.x, evt.y, 0.0, 0, 0, 0, 0, false, 0.0, 0.0, (evt.int_val == BUG_WASP || evt.int_val == BUG_BOSS) ? -6.0 : -3.0, 100.0);
+				if (!world.game_over) warn(evt.text, 1.1);
 			} else if (evt.type == EVT_VEHICLE_ENTER) {
 				pool.play_stationary_extended("sounds/vehicle_start.wav", false, 0.0, 0.0, 0.0, (evt.int_val == VEHICLE_KART) ? 125.0 : 100.0);
-				say(evt.text, true);
+				prompt(evt.text, true);
 			} else if (evt.type == EVT_VEHICLE_EXIT) {
 				if (evt.int_val == 2) pool.play_stationary_extended("sounds/vehicle_break.wav", false, 0.0, 0.0, 0.0, 100.0);
 				else pool.play_stationary_extended("sounds/vehicle_break.wav", false, 0.0, 0.0, -6.0, 130.0);
-				if (!world.game_over) say(evt.text, true);
+				if (!world.game_over) prompt(evt.text, true);
 			} else if (evt.type == EVT_VEHICLE_RAM) {
 				if (evt.int_val == 0) pool.play_extended_2d("sounds/vehicle_bump.wav", world.player_x, world.player_y, evt.x, evt.y, 0.0, 0, 0, 0, 0, false, 0.0, 0.0, 0.0, 100.0);
 				else pool.play_extended_2d("sounds/vehicle_bump.wav", world.player_x, world.player_y, evt.x, evt.y, 0.0, 0, 0, 0, 0, false, 0.0, 0.0, -4.0, 140.0);
 			} else if (evt.type == EVT_VEHICLE_DAMAGE) {
 				pool.play_stationary_extended("sounds/player_hurt.wav", false, 0.0, 0.0, -4.0, 70.0);
-				say(evt.text, true);
+				prompt(evt.text, true);
 			} else if (evt.type == EVT_HELI_LAUNCH) {
 				pool.play_stationary_extended("sounds/heli_launch.wav", false, 0.0, 0.0, 0.0, 100.0);
-				say(evt.text, true);
+				prompt(evt.text, true);
 			} else if (evt.type == EVT_HELI_SHOOT) {
 				pool.play_extended_2d("sounds/heli_shoot.wav", world.player_x, world.player_y, evt.x, evt.y, 0.0, 0, 0, 0, 0, false, 0.0, 0.0, -5.0, float(random(95, 105)));
 			} else if (evt.type == EVT_HELI_LEAVE) {
 				pool.play_extended_2d("sounds/heli_leave.wav", world.player_x, world.player_y, evt.x, evt.y, 0.0, 0, 0, 0, 0, false, 0.0, 0.0, 0.0, 100.0);
-				if (!world.game_over) say(evt.text, false);
+				if (!world.game_over) prompt(evt.text, false);
 			} else if (evt.type == EVT_HELI_EMPTY) {
 				pool.play_stationary_extended("sounds/bomb_empty.wav", false, 0.0, 0.0, 0.0, 120.0);
-				say(evt.text, true);
+				prompt(evt.text, true);
 			} else if (evt.type == EVT_ARROW_WALL) {
 				pool.play_extended_2d("sounds/arrow_wall.wav", world.player_x, world.player_y, evt.x, evt.y, 0.0, 0, 0, 0, 0, false, 0.0, 0.0, -3.0, 100.0);
 			} else if (evt.type == EVT_BUG_SPAWN) {
@@ -170,17 +215,17 @@ class AudioManager {
 				pool.play_extended_2d(sp, world.player_x, world.player_y, evt.x, evt.y, 0.0, 0, 0, 0, 0, false, 0.0, 0.0, 0.0, float(random(95, 106)));
 			} else if (evt.type == EVT_BOSS_KILL) {
 				pool.play_stationary_extended("sounds/boss_defeat.wav", false, 0.0, 0.0, 0.0, 100.0);
-				say(evt.text, true);
+				prompt(evt.text, true);
 			} else if (evt.type == EVT_PLAYER_HURT) {
-				pool.play_stationary_extended("sounds/player_hurt.wav", false, 0.0, 0.0, 0.0, 100.0);
-				if (!world.game_over) say(evt.text, true);
+				pool.play_stationary_extended("sounds/player_hurt.wav", false, 0.0, 0.0, (voice_mode == VOICE_PIPER) ? -5.0 : 0.0, 100.0);
+				if (!world.game_over) prompt(evt.text, true);
 			} else if (evt.type == EVT_PICKUP_SPAWN) {
 				// Its own sound (not the aiming tick), and where it is.
 				pool.play_extended_2d("sounds/pickup_get.wav", world.player_x, world.player_y, evt.x, evt.y, 0.0, 0, 0, 0, 0, false, 0.0, 0.0, -4.0, 80.0);
 				bool is_vehicle = (evt.text == pickup_type_name(PICKUP_MOWER) || evt.text == pickup_type_name(PICKUP_KART));
 				string verb = is_vehicle ? " parked, " : " appeared, ";
 				string hint = is_vehicle ? ". Walk onto it to drive. Press Q to find it." : ". Press Q to find it.";
-				if (!world.game_over) say(evt.text + verb + describe_offset(evt.x - world.player_x, evt.y - world.player_y) + hint, false);
+				if (!world.game_over) prompt(evt.text + verb + describe_offset(evt.x - world.player_x, evt.y - world.player_y) + hint, false);
 			} else if (evt.type == EVT_PICKUP_GET) {
 				string ps = "sounds/pickup_get.wav";
 				float ppitch = 100.0;
@@ -195,17 +240,21 @@ class AudioManager {
 					ppitch = 88.0;
 				}
 				pool.play_stationary_extended(ps, false, 0.0, 0.0, 0.0, ppitch);
-				say(evt.text, false);
+				prompt(evt.text, false);
 			} else if (evt.type == EVT_WAVE_START) {
 				pool.play_stationary_extended("sounds/wave_start.wav", false, 0.0, 0.0, -2.0, 100.0);
-				say(evt.text, true);
+				prompt(evt.text, true);
 			} else if (evt.type == EVT_WAVE_CLEAR) {
 				pool.play_stationary_extended("sounds/wave_clear.wav", false, 0.0, 0.0, -1.0, 100.0);
-				say(evt.text, true);
+				prompt(evt.text, true);
 			}
 		}
 
-		// Sync looping bug sounds
+		// Sync looping bug sounds. They step back while the recorded voice speaks,
+		// so every word is clear, and come back right after it.
+		float loop_vol = g_voice.busy() ? -9.0 : -3.0;
+		bool loop_changed = (loop_vol != bug_loop_volume);
+		bug_loop_volume = loop_vol;
 		for (uint i = 0; i < world.bugs.length(); i++) {
 			Bug@ b = world.bugs[i];
 			if (b.alive && b.sound_slot < 0) {
@@ -213,7 +262,7 @@ class AudioManager {
 					bug_sound_file(b.type),
 					world.player_x, world.player_y,
 					b.x, b.y,
-					0.0, 0, 0, 0, 0, true, 0.0, 0.0, -3.0, 100.0
+					0.0, 0, 0, 0, 0, true, 0.0, 0.0, loop_vol, 100.0
 				);
 			} else if (!b.alive && b.sound_slot >= 0) {
 				pool.destroy_sound(b.sound_slot);
@@ -222,6 +271,10 @@ class AudioManager {
 				if (pool.verify_slot(b.sound_slot)) {
 					pool.items[b.sound_slot].x = b.x;
 					pool.items[b.sound_slot].y = b.y;
+					if (loop_changed) {
+						pool.items[b.sound_slot].start_volume = loop_vol;
+						if (@pool.items[b.sound_slot].handle != null) pool.items[b.sound_slot].handle.set_volume(loop_vol);
+					}
 				}
 			}
 		}
@@ -316,6 +369,18 @@ class AudioManager {
 
 		pool.update_listener_2d(world.player_x, world.player_y, 0.0);
 		world.prune_dead();
+
+		// The danger tick: a bug is very close. Faster and higher as it gets closer.
+		// In a vehicle the bugs get hit, not you, so it is quiet.
+		if (settings.incoming_sounds && !world.game_over && world.vehicle == VEHICLE_NONE) {
+			danger_timer -= dt;
+			float near = world.nearest_bug_distance();
+			if (near >= 0.0 && near <= DANGER_DIST && danger_timer <= 0.0) {
+				danger_timer = as_clampf(near * 0.15, 0.16, 0.6);
+				Bug@ nb = world.get_nearest_bug();
+				pool.play_extended_2d("sounds/danger_near.wav", world.player_x, world.player_y, nb.x, nb.y, 0.0, 0, 0, 0, 0, false, 0.0, 0.0, -3.0, 100.0 + (DANGER_DIST - near) * 10.0);
+			}
+		}
 
 		// Periodic target-lock tick when a bug is aligned in facing direction
 		if (settings.target_lock && !world.game_over) {

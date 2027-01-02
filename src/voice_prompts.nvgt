@@ -1,0 +1,119 @@
+// Voice prompts for Arrow Shooter: short Piper recordings that tell you what
+// is happening while you play. The player chooses in Settings (or with O):
+// the Piper voice, the screen reader, or off.
+// Developers: Carol and Josh (jhdrummer3). Copyright (C) 2026 Carol and Josh (jhdrummer3).
+
+#include "voice_clips.nvgt"
+
+dictionary g_voice_words;
+
+// "Ouch! 3 health left" becomes "ouch 3 health left".
+string voice_key(string text) {
+	string[] marks = {",", ".", "!", "?", ":"};
+	for (uint i = 0; i < marks.length(); i++) text = text.replace(marks[i], "", true);
+	return text.replace("-", " ", true).lower().trim_whitespace();
+}
+
+void voice_number(int n, string[]@ out_files) {
+	string[] small = {"zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty"};
+	string[] tens = {"", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"};
+	if (n >= 1000) {
+		voice_number(n / 1000, out_files);
+		out_files.insert_last("thousand");
+		n = n % 1000;
+		if (n == 0) return;
+	}
+	if (n >= 100) {
+		out_files.insert_last(small[n / 100]);
+		out_files.insert_last("hundred");
+		n = n % 100;
+		if (n == 0) return;
+	}
+	if (n > 20) {
+		out_files.insert_last(tens[n / 10]);
+		n = n % 10;
+		if (n == 0) return;
+	}
+	out_files.insert_last(small[n]);
+}
+
+// Finds the recordings that say this text, the longest pieces first.
+// Empty if some word was never recorded: then the screen reader says it.
+string[] voice_clips_for(const string&in text) {
+	if (g_voice_words.is_empty()) {
+		for (uint i = 0; i < voice_clip_words.length(); i++) g_voice_words.set(voice_clip_words[i], true);
+	}
+	string[] result;
+	string[] none;
+	string[]@ words = voice_key(text).split(" ");
+	string[] w;
+	for (uint i = 0; i < words.length(); i++) if (!words[i].empty()) w.insert_last(words[i]);
+	uint at = 0;
+	while (at < w.length()) {
+		uint len = w.length() - at;
+		if (len > 8) len = 8;
+		bool found = false;
+		while (len > 0) {
+			string piece = w[at];
+			for (uint k = 1; k < len; k++) piece += " " + w[at + k];
+			if (g_voice_words.exists(piece)) {
+				result.insert_last(piece);
+				at += len;
+				found = true;
+				break;
+			}
+			len--;
+		}
+		if (found) continue;
+		if (!w[at].is_digits()) return none;
+		voice_number(parse_int(w[at]), result);
+		at++;
+	}
+	return result;
+}
+
+string voice_file(const string&in words) {
+	return "sounds/voice/" + words.replace(" ", "_", true) + ".wav";
+}
+
+class VoicePrompts {
+	string[] queue;
+	sound current;
+	bool warning = false; // the voice is saying where a bug comes from
+
+	bool busy() {
+		return queue.length() > 0 || (current.active && current.playing);
+	}
+
+	void stop() {
+		queue.resize(0);
+		warning = false;
+		if (current.active) current.close();
+	}
+
+	// Says the text if every word of it is recorded.
+	bool play(const string&in text, bool interrupt) {
+		string[] clips = voice_clips_for(text);
+		if (clips.length() == 0) return false;
+		// Old news is dropped, so the voice never falls behind the game.
+		if (interrupt || warning || queue.length() > 12) stop();
+		for (uint i = 0; i < clips.length(); i++) queue.insert_last(clips[i]);
+		update();
+		return true;
+	}
+
+	// Called on every step of the game: plays the next piece.
+	void update() {
+		if (current.active && current.playing) return;
+		if (queue.length() == 0) {
+			warning = false;
+			return;
+		}
+		string next = queue[0];
+		queue.remove_at(0);
+		if (current.active) current.close();
+		if (current.load(voice_file(next))) current.play();
+	}
+}
+
+VoicePrompts g_voice;

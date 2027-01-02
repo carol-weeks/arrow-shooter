@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Developers: Carol and Josh (jhdrummer3). Copyright (C) 2026 Carol and Josh (jhdrummer3).
 // Arrow Shooter: Accessible 2D directional bug-shooting audio game for Windows, Linux and Android.
 // Built with NVGT (NonVisual Gaming Toolkit). Played by ear, with pictures and
 // mouse aiming for sighted players too.
@@ -7,6 +9,7 @@
 #pragma document "README.txt"
 
 #include "src/game_logic.nvgt"
+#include "src/voice_prompts.nvgt"
 #include "src/audio_manager.nvgt"
 #include "src/ui_menus.nvgt"
 #include "src/touch_controls.nvgt"
@@ -294,6 +297,12 @@ string run_game(int difficulty, GameSettings@ settings, HighScores@ scores, Audi
 			settings.target_lock = !settings.target_lock;
 			settings.save();
 			say("Target alignment tick " + (settings.target_lock ? "on" : "off"), true);
+		}
+		if (key_pressed(KEY_O)) {
+			settings.voice_prompts = (settings.voice_prompts + 1) % 3;
+			audio.apply_settings(settings, true);
+			settings.save();
+			say("Voice prompts: " + voice_mode_name(settings.voice_prompts), true);
 		}
 		if (key_pressed(KEY_TAB)) {
 			settings.hrtf = !settings.hrtf;

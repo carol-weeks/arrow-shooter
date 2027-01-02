@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Developers: Carol and Josh (jhdrummer3). Copyright (C) 2026 Carol and Josh (jhdrummer3).
 // Touch screens on laptops and desktop computers.
 // Phones keep their own gestures (src/touch_controls.nvgt). On a computer the
 // player picks one of these in Settings:

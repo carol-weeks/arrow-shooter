@@ -1,4 +1,6 @@
 # Stand-in for Linda's speak service (Linda: source/linuxPlatform/speakService.py).
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Developers: Carol and Josh (jhdrummer3). Copyright (C) 2026 Carol and Josh (jhdrummer3).
 # Same D-Bus names, paths, interfaces and answers; writes down what it is asked to say.
 import sys
 from gi.repository import Gio, GLib

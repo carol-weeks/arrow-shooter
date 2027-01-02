@@ -1,4 +1,4 @@
-Arrow Shooter v1.9.0
+Arrow Shooter v1.10.0
 Accessible Directional Bug-Shooting Audio Game, with pictures and mouse play
 for Windows (NVDA), Linux and Sona (Linda), and Android (TalkBack)
 Built with NVGT (NonVisual Gaming Toolkit)
@@ -10,6 +10,22 @@ speakers to hear where each bug is buzzing, skittering, or crawling around you.
 Use your arrow keys to walk and aim, press Enter for rapid double-time triple
 arrows, or press B to blast swarms with an arrow bomb! Watch your quiver: press
 R to reload.
+
+WHAT'S NEW IN 1.10.0
+--------------------
+- Voice prompts: while you play, a recorded Piper voice calls what comes at you
+  and from where ("Wasp, left!"), and says waves, items and your health. In
+  Settings, "Voice Prompts While Playing", or with O during a game, choose the
+  Piper voice, your screen reader, or off. Menus and the answers to your keys
+  always come from your screen reader.
+- Warnings: each kind of bug has its own clear warning sound when it comes
+  within 7 steps. Within 4 steps you hear a sharp double tick, faster and
+  higher as the bug gets closer. Settings, "Incoming Warning Sounds".
+- Clearer bugs: every bug has a brighter sound of its own, so you can tell
+  better which one it is and where it comes from.
+- Louder footsteps.
+- Every sound and every voice recording is uncompressed 24-bit, 48,000 Hz
+  stereo WAV.
 
 WHAT'S NEW IN 1.9.0
 -------------------
@@ -57,6 +73,7 @@ CONTROLS
   by side at double time. Hold Enter down to fire even faster.
 - B, F, or Ctrl + Enter: Launch an arrow bomb that explodes in a 4.5-step radius,
   blasting nearby bugs.
+- O: Voice prompts: Piper voice, screen reader, or off.
 - W / A / S / D: Walk up, left, down and right, like the arrow keys.
 - R: Reload your quiver. It also reloads by itself when empty.
 - V: Get out of the vehicle you are driving.

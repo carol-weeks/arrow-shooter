@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0-or-later
+# Developers: Carol and Josh (jhdrummer3). Copyright (C) 2026 Carol and Josh (jhdrummer3).
 # Arrow Shooter Linux installer. Download it from the GitHub release page, then run:
 #   bash ArrowShooter-Linux-Installer.sh
 # It downloads the newest Arrow Shooter for Linux and installs it for you, with a menu entry.

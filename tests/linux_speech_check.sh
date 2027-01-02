@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Developers: Carol and Josh (jhdrummer3). Copyright (C) 2026 Carol and Josh (jhdrummer3).
 # Checks that the Linux build speaks through the screen reader's speak service
 # (the one Linda answers), in a private test setup: its own runtime folder,
 # home, D-Bus session, hidden display (Xvfb :87) and silent sound server.
