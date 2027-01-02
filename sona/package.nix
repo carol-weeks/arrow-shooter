@@ -18,7 +18,9 @@ in stdenv.mkDerivation {
   pname = "arrow-shooter";
   inherit version;
   src = if bundle != null then bundle else fetchurl {
-    url = "https://github.com/sona-groop/arrow-shooter/releases/download/v${version}/ArrowShooter-Linux.tar.gz";
+    # The same file in each copy; the next one is tried when one does not have this version yet.
+    urls = map (owner: "https://github.com/${owner}/arrow-shooter/releases/download/v${version}/ArrowShooter-Linux.tar.gz")
+      [ "sona-groop" "jhdrummer3" "carol-weeks" ];
     hash = "sha256-x6dwtViW7Ex0xiO3RrKa8jdat24ou9Y5eTNkw7QqudU=";
   };
   # A folder (the unpacked download) is found by itself; the archive has no top folder.
